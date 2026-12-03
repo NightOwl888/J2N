@@ -100,50 +100,70 @@ namespace J2N.Text
 
             try
             {
-                int searchStart = startIndex;
-                int searchEnd = startIndex + count; // Safe: validated above that startIndex + count <= currentLength.
-
-                while (searchStart <= searchEnd - oldValue.Length)
-                {
-                    int found = m_Chars.AsSpan(searchStart, searchEnd - searchStart).IndexOf(oldValue);
-
-                    if (found < 0)
-                        break;
-
-                    found += searchStart;
-                    replacements.Append(new TextMatch(found, oldValue.Length));
-                    searchStart = found + oldValue.Length;
-                }
+                FindMatches(ref replacements, m_Chars.AsSpan(0, m_Position), oldValue, startIndex, count);
 
                 if (replacements.Length == 0)
                     return;
 
-                int deltaPerMatch = newValue.Length - oldValue.Length;
-
-                long longDelta = (long)deltaPerMatch * replacements.Length;
-                int delta = (int)longDelta;
-
-                if (delta != longDelta)
-                    throw new OutOfMemoryException();
-
-                if ((uint)delta + (uint)m_Position <= (uint)m_Chars.Length)
-                {
-                    if (oldValue.Overlaps(m_Chars) || newValue.Overlaps(m_Chars))
-                    {
-                        ReplaceMatchesOverlapping(ref replacements, delta, oldValue, newValue, startIndex, count);
-                        return;
-                    }
-
-                    ReplaceMatchesCore(ref replacements, delta, oldValue, newValue, startIndex, count);
-                }
-                else
-                {
-                    ReplaceMatchesWithExpansion(ref replacements, delta, oldValue, newValue, startIndex, count);
-                }
+                ReplaceMatches(ref replacements, oldValue, newValue, startIndex, count);
             }
             finally
             {
                 replacements.Dispose();
+            }
+        }
+
+        private static void FindMatches(ref ValueListBuilder<TextMatch> replacements, scoped ReadOnlySpan<char> source, scoped ReadOnlySpan<char> oldValue, int startIndex, int count)
+        {
+            Debug.Assert((uint)startIndex <= (uint)source.Length);
+            Debug.Assert(count >= 0);
+            Debug.Assert(startIndex <= source.Length - count);
+            Debug.Assert(!oldValue.IsEmpty);
+
+            int searchStart = startIndex;
+            int searchEnd = startIndex + count; // Safe: validated above that startIndex + count <= currentLength.
+
+            while (searchStart <= searchEnd - oldValue.Length)
+            {
+                int found = source.Slice(searchStart, searchEnd - searchStart).IndexOf(oldValue);
+
+                if (found < 0)
+                    break;
+
+                found += searchStart;
+                replacements.Append(new TextMatch(found, oldValue.Length));
+                searchStart = found + oldValue.Length;
+            }
+        }
+
+        private void ReplaceMatches(ref ValueListBuilder<TextMatch> replacements, ReadOnlySpan<char> oldValue, ReadOnlySpan<char> newValue, int startIndex, int count)
+        {
+            Debug.Assert((uint)startIndex <= (uint)Length);
+            Debug.Assert(count >= 0);
+            Debug.Assert(startIndex <= Length - count);
+            Debug.Assert(!oldValue.IsEmpty);
+
+            int deltaPerMatch = newValue.Length - oldValue.Length;
+
+            long longDelta = (long)deltaPerMatch * replacements.Length;
+            int delta = (int)longDelta;
+
+            if (delta != longDelta)
+                throw new OutOfMemoryException();
+
+            if ((uint)delta + (uint)m_Position <= (uint)m_Chars.Length)
+            {
+                if (oldValue.Overlaps(m_Chars) || newValue.Overlaps(m_Chars))
+                {
+                    ReplaceMatchesOverlapping(ref replacements, delta, oldValue, newValue, startIndex, count);
+                    return;
+                }
+
+                ReplaceMatchesCore(ref replacements, delta, oldValue, newValue, startIndex, count);
+            }
+            else
+            {
+                ReplaceMatchesWithExpansion(ref replacements, delta, oldValue, newValue, startIndex, count);
             }
         }
 
