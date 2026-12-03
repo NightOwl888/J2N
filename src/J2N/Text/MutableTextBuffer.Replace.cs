@@ -157,95 +157,11 @@ namespace J2N.Text
             if (delta < 0)
             {
                 ReplaceMatchesLeftToRight(m_Chars, m_Chars, ref replacements, oldValue, newValue, originalLength, startIndex, count);
-                m_Position = finalLength;
-                return;
             }
-
-            Span<char> chars = m_Chars;
-
-            // Safe: validated by argument checking.
-            int rangeEnd = startIndex + count;
-
-            int sourceEnd = originalLength;
-            int destinationEnd = finalLength;
-
-            //
-            // Copy suffix.
-            //
-            int suffixLength = originalLength - rangeEnd;
-
-            if (suffixLength > 0 && delta != 0)
+            else
             {
-                sourceEnd -= suffixLength;
-                destinationEnd -= suffixLength;
-
-                if (sourceEnd != destinationEnd)
-                {
-                    chars.Slice(sourceEnd, suffixLength)
-                         .CopyTo(chars.Slice(destinationEnd));
-                }
+                ReplaceMatchesRightToLeft(m_Chars, m_Chars, ref replacements, oldValue, newValue, originalLength, finalLength, startIndex, count, delta);
             }
-
-            //
-            // Replay replacements from right to left.
-            //
-            for (int i = replacements.Length - 1; i >= 0; i--)
-            {
-                int match = replacements[i];
-                // Safe: every match satisfies
-                // match + oldValue.Length <= rangeEnd.
-                int sourceAfterMatch = match + oldValue.Length;
-
-                //
-                // Copy text between this match and the next one (or the suffix).
-                //
-                int betweenLength = sourceEnd - sourceAfterMatch;
-
-                if (betweenLength > 0)
-                {
-                    int destinationAfterCopy = destinationEnd - betweenLength;
-
-                    if (delta != 0)
-                    {
-                        chars.Slice(sourceAfterMatch, betweenLength)
-                             .CopyTo(chars.Slice(destinationAfterCopy));
-                    }
-
-                    destinationEnd = destinationAfterCopy;
-                }
-
-                //
-                // Write replacement.
-                //
-                destinationEnd -= newValue.Length;
-
-                newValue.CopyTo(chars.Slice(destinationEnd));
-
-                //
-                // Continue processing the text preceding this match.
-                //
-                sourceEnd = match;
-            }
-
-            //
-            // Copy prefix.
-            //
-            int prefixLength = sourceEnd - startIndex;
-
-            if (prefixLength > 0)
-            {
-                int destinationPrefix = destinationEnd - prefixLength;
-
-                if (delta != 0)
-                {
-                    chars.Slice(startIndex, prefixLength)
-                         .CopyTo(chars.Slice(destinationPrefix));
-                }
-
-                destinationEnd = destinationPrefix;
-            }
-
-            Debug.Assert(destinationEnd == startIndex);
 
             m_Position = finalLength;
         }
@@ -448,6 +364,99 @@ namespace J2N.Text
                 source.Slice(rangeEnd, originalLength - rangeEnd)
                       .CopyTo(destination.Slice(destinationIndex));
             }
+        }
+
+        private static void ReplaceMatchesRightToLeft(scoped ReadOnlySpan<char> source, scoped Span<char> destination,
+            scoped ref ValueListBuilder<int> replacements, scoped ReadOnlySpan<char> oldValue, scoped ReadOnlySpan<char> newValue,
+            int originalLength, int finalLength, int startIndex, int count, int delta)
+        {
+            Debug.Assert(startIndex >= 0);
+            Debug.Assert(count >= 0);
+            Debug.Assert((uint)startIndex + (uint)count <= (uint)originalLength);
+
+            // Safe: validated by argument checking.
+            int rangeEnd = startIndex + count;
+
+            int sourceEnd = originalLength;
+            int destinationEnd = finalLength;
+
+            //
+            // Copy suffix.
+            //
+            int suffixLength = originalLength - rangeEnd;
+
+            if (suffixLength > 0 && delta != 0)
+            {
+                sourceEnd -= suffixLength;
+                destinationEnd -= suffixLength;
+
+                if (sourceEnd != destinationEnd)
+                {
+                    source.Slice(sourceEnd, suffixLength)
+                          .CopyTo(destination.Slice(destinationEnd));
+                }
+            }
+
+            //
+            // Replay replacements from right to left.
+            //
+            for (int i = replacements.Length - 1; i >= 0; i--)
+            {
+                int match = replacements[i];
+                // Safe: every match satisfies
+                // match + oldValue.Length <= rangeEnd.
+                int sourceAfterMatch = match + oldValue.Length;
+
+                //
+                // Copy text between this match and the next one (or the suffix).
+                //
+                int betweenLength = sourceEnd - sourceAfterMatch;
+
+                if (betweenLength > 0)
+                {
+                    int destinationAfterCopy = destinationEnd - betweenLength;
+
+                    if (delta != 0)
+                    {
+                        source.Slice(sourceAfterMatch, betweenLength)
+                              .CopyTo(destination.Slice(destinationAfterCopy));
+                    }
+
+                    destinationEnd = destinationAfterCopy;
+                }
+
+                //
+                // Write replacement.
+                //
+                destinationEnd -= newValue.Length;
+
+                newValue.CopyTo(destination.Slice(destinationEnd));
+
+                //
+                // Continue processing the text preceding this match.
+                //
+                sourceEnd = match;
+            }
+
+            //
+            // Copy prefix.
+            //
+            int prefixLength = sourceEnd - startIndex;
+
+            if (prefixLength > 0)
+            {
+                int destinationPrefix = destinationEnd - prefixLength;
+
+                if (delta != 0)
+                {
+                    source.Slice(startIndex, prefixLength)
+                          .CopyTo(destination.Slice(destinationPrefix));
+                }
+
+                destinationEnd = destinationPrefix;
+            }
+
+            Debug.Assert(destinationEnd == startIndex);
         }
 
         /// <summary>
