@@ -96,7 +96,7 @@ namespace J2N.Text
             Debug.Assert(startIndex <= Length - count);
             Debug.Assert(!oldValue.IsEmpty);
 
-            var replacements = new ValueListBuilder<int>(stackalloc int[128]);
+            var replacements = new ValueListBuilder<TextMatch>(stackalloc TextMatch[64]);
 
             try
             {
@@ -111,7 +111,7 @@ namespace J2N.Text
                         break;
 
                     found += searchStart;
-                    replacements.Append(found);
+                    replacements.Append(new TextMatch(found, oldValue.Length));
                     searchStart = found + oldValue.Length;
                 }
 
@@ -147,7 +147,7 @@ namespace J2N.Text
             }
         }
 
-        private void ReplaceMatchesCore(scoped ref ValueListBuilder<int> replacements, int delta, scoped ReadOnlySpan<char> oldValue, scoped ReadOnlySpan<char> newValue, int startIndex, int count)
+        private void ReplaceMatchesCore(scoped ref ValueListBuilder<TextMatch> replacements, int delta, scoped ReadOnlySpan<char> oldValue, scoped ReadOnlySpan<char> newValue, int startIndex, int count)
         {
             Debug.Assert((uint)(m_Position + delta) <= (uint)m_Chars.Length);
 
@@ -167,7 +167,7 @@ namespace J2N.Text
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private void ReplaceMatchesOverlapping(ref ValueListBuilder<int> replacements, int delta, ReadOnlySpan<char> oldValue, ReadOnlySpan<char> newValue, int startIndex, int count)
+        private void ReplaceMatchesOverlapping(ref ValueListBuilder<TextMatch> replacements, int delta, ReadOnlySpan<char> oldValue, ReadOnlySpan<char> newValue, int startIndex, int count)
         {
             bool oldOverlaps = oldValue.Overlaps(m_Chars);
             bool newOverlaps = newValue.Overlaps(m_Chars);
@@ -190,7 +190,7 @@ namespace J2N.Text
                 ReplaceWithSnapshotOfNew(ref replacements, delta, oldValue, newValue, startIndex, count);
             }
 
-            void ReplaceWithSnapshotOfOld(ref ValueListBuilder<int> replacements, int delta, ReadOnlySpan<char> oldValue, ReadOnlySpan<char> newValue, int startIndex, int count)
+            void ReplaceWithSnapshotOfOld(ref ValueListBuilder<TextMatch> replacements, int delta, ReadOnlySpan<char> oldValue, ReadOnlySpan<char> newValue, int startIndex, int count)
             {
                 char[]? buffer = null;
 
@@ -211,7 +211,7 @@ namespace J2N.Text
                 }
             }
 
-            void ReplaceWithSnapshotOfNew(ref ValueListBuilder<int> replacements, int delta, ReadOnlySpan<char> oldValue, ReadOnlySpan<char> newValue, int startIndex, int count)
+            void ReplaceWithSnapshotOfNew(ref ValueListBuilder<TextMatch> replacements, int delta, ReadOnlySpan<char> oldValue, ReadOnlySpan<char> newValue, int startIndex, int count)
             {
                 char[]? buffer = null;
 
@@ -232,7 +232,7 @@ namespace J2N.Text
                 }
             }
 
-            void ReplaceWithSnapshots(ref ValueListBuilder<int> replacements, int delta, ReadOnlySpan<char> oldValue, ReadOnlySpan<char> newValue, int startIndex, int count)
+            void ReplaceWithSnapshots(ref ValueListBuilder<TextMatch> replacements, int delta, ReadOnlySpan<char> oldValue, ReadOnlySpan<char> newValue, int startIndex, int count)
             {
                 char[]? oldBuffer = null;
                 char[]? newBuffer = null;
@@ -263,7 +263,7 @@ namespace J2N.Text
             }
         }
 
-        private void ReplaceMatchesWithExpansion(ref ValueListBuilder<int> replacements, int delta, ReadOnlySpan<char> oldValue, ReadOnlySpan<char> newValue, int startIndex, int count)
+        private void ReplaceMatchesWithExpansion(ref ValueListBuilder<TextMatch> replacements, int delta, ReadOnlySpan<char> oldValue, ReadOnlySpan<char> newValue, int startIndex, int count)
         {
             Debug.Assert((uint)delta + (uint)m_Position > (uint)m_Chars.Length);
 
@@ -298,7 +298,7 @@ namespace J2N.Text
         }
 
         private static void ReplaceMatchesLeftToRight(scoped ReadOnlySpan<char> source, scoped Span<char> destination,
-            scoped ref ValueListBuilder<int> replacements, scoped ReadOnlySpan<char> oldValue, scoped ReadOnlySpan<char> newValue,
+            scoped ref ValueListBuilder<TextMatch> replacements, scoped ReadOnlySpan<char> oldValue, scoped ReadOnlySpan<char> newValue,
             int originalLength, int startIndex, int count)
         {
             Debug.Assert(startIndex >= 0);
@@ -313,12 +313,12 @@ namespace J2N.Text
             //
             for (int i = 0; i < replacements.Length; i++)
             {
-                int match = replacements[i];
+                TextMatch match = replacements[i];
 
                 //
                 // Copy text before this match.
                 //
-                int copyLength = match - sourceIndex;
+                int copyLength = match.Index - sourceIndex;
 
                 if (copyLength > 0)
                 {
@@ -338,7 +338,7 @@ namespace J2N.Text
                 //
                 // Skip matched text.
                 //
-                sourceIndex += oldValue.Length;
+                sourceIndex += match.Length;
             }
 
             //
@@ -367,7 +367,7 @@ namespace J2N.Text
         }
 
         private static void ReplaceMatchesRightToLeft(scoped ReadOnlySpan<char> source, scoped Span<char> destination,
-            scoped ref ValueListBuilder<int> replacements, scoped ReadOnlySpan<char> oldValue, scoped ReadOnlySpan<char> newValue,
+            scoped ref ValueListBuilder<TextMatch> replacements, scoped ReadOnlySpan<char> oldValue, scoped ReadOnlySpan<char> newValue,
             int originalLength, int finalLength, int startIndex, int count, int delta)
         {
             Debug.Assert(startIndex >= 0);
@@ -402,10 +402,10 @@ namespace J2N.Text
             //
             for (int i = replacements.Length - 1; i >= 0; i--)
             {
-                int match = replacements[i];
+                TextMatch match = replacements[i];
                 // Safe: every match satisfies
-                // match + oldValue.Length <= rangeEnd.
-                int sourceAfterMatch = match + oldValue.Length;
+                // match.Index + match.Length <= rangeEnd.
+                int sourceAfterMatch = match.Index + match.Length;
 
                 //
                 // Copy text between this match and the next one (or the suffix).
@@ -435,7 +435,7 @@ namespace J2N.Text
                 //
                 // Continue processing the text preceding this match.
                 //
-                sourceEnd = match;
+                sourceEnd = match.Index;
             }
 
             //
@@ -786,5 +786,21 @@ namespace J2N.Text
         }
 
         #endregion Replace (JDK overloads)
+
+        #region Private helpers
+
+        internal readonly struct TextMatch
+        {
+            public TextMatch(int index, int length)
+            {
+                Index = index;
+                Length = length;
+            }
+
+            public int Index { get; }
+            public int Length { get; }
+        }
+
+        #endregion Private helpers
     }
 }
