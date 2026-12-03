@@ -130,15 +130,15 @@ namespace J2N.Text
                 {
                     if (oldValue.Overlaps(m_Chars) || newValue.Overlaps(m_Chars))
                     {
-                        ReplaceAllOverlapping(ref replacements, delta, oldValue, newValue, startIndex, count);
+                        ReplaceMatchesOverlapping(ref replacements, delta, oldValue, newValue, startIndex, count);
                         return;
                     }
 
-                    ReplaceAllCore(ref replacements, delta, oldValue, newValue, startIndex, count);
+                    ReplaceMatchesCore(ref replacements, delta, oldValue, newValue, startIndex, count);
                 }
                 else
                 {
-                    ReplaceAllWithExpansion(ref replacements, delta, oldValue, newValue, startIndex, count);
+                    ReplaceMatchesWithExpansion(ref replacements, delta, oldValue, newValue, startIndex, count);
                 }
             }
             finally
@@ -147,7 +147,7 @@ namespace J2N.Text
             }
         }
 
-        private void ReplaceAllCore(scoped ref ValueListBuilder<int> replacements, int delta, scoped ReadOnlySpan<char> oldValue, scoped ReadOnlySpan<char> newValue, int startIndex, int count)
+        private void ReplaceMatchesCore(scoped ref ValueListBuilder<int> replacements, int delta, scoped ReadOnlySpan<char> oldValue, scoped ReadOnlySpan<char> newValue, int startIndex, int count)
         {
             Debug.Assert((uint)(m_Position + delta) <= (uint)m_Chars.Length);
 
@@ -156,7 +156,7 @@ namespace J2N.Text
 
             if (delta < 0)
             {
-                ReplaceAllLeftToRight(m_Chars, m_Chars, ref replacements, oldValue, newValue, originalLength, startIndex, count);
+                ReplaceMatchesLeftToRight(m_Chars, m_Chars, ref replacements, oldValue, newValue, originalLength, startIndex, count);
                 m_Position = finalLength;
                 return;
             }
@@ -251,7 +251,7 @@ namespace J2N.Text
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private void ReplaceAllOverlapping(ref ValueListBuilder<int> replacements, int delta, ReadOnlySpan<char> oldValue, ReadOnlySpan<char> newValue, int startIndex, int count)
+        private void ReplaceMatchesOverlapping(ref ValueListBuilder<int> replacements, int delta, ReadOnlySpan<char> oldValue, ReadOnlySpan<char> newValue, int startIndex, int count)
         {
             bool oldOverlaps = oldValue.Overlaps(m_Chars);
             bool newOverlaps = newValue.Overlaps(m_Chars);
@@ -286,7 +286,7 @@ namespace J2N.Text
 
                     oldValue.CopyTo(temp);
 
-                    ReplaceAllCore(ref replacements, delta, temp, newValue, startIndex, count);
+                    ReplaceMatchesCore(ref replacements, delta, temp, newValue, startIndex, count);
                 }
                 finally
                 {
@@ -307,7 +307,7 @@ namespace J2N.Text
 
                     newValue.CopyTo(temp);
 
-                    ReplaceAllCore(ref replacements, delta, oldValue, temp, startIndex, count);
+                    ReplaceMatchesCore(ref replacements, delta, oldValue, temp, startIndex, count);
                 }
                 finally
                 {
@@ -334,7 +334,7 @@ namespace J2N.Text
                     oldValue.CopyTo(oldTemp);
                     newValue.CopyTo(newTemp);
 
-                    ReplaceAllCore(ref replacements, delta, oldTemp, newTemp, startIndex, count);
+                    ReplaceMatchesCore(ref replacements, delta, oldTemp, newTemp, startIndex, count);
                 }
                 finally
                 {
@@ -347,7 +347,7 @@ namespace J2N.Text
             }
         }
 
-        private void ReplaceAllWithExpansion(ref ValueListBuilder<int> replacements, int delta, ReadOnlySpan<char> oldValue, ReadOnlySpan<char> newValue, int startIndex, int count)
+        private void ReplaceMatchesWithExpansion(ref ValueListBuilder<int> replacements, int delta, ReadOnlySpan<char> oldValue, ReadOnlySpan<char> newValue, int startIndex, int count)
         {
             Debug.Assert((uint)delta + (uint)m_Position > (uint)m_Chars.Length);
 
@@ -374,14 +374,14 @@ namespace J2N.Text
                     .CopyTo(destination);
             }
 
-            ReplaceAllLeftToRight(source, destination, ref replacements, oldValue, newValue, originalLength, startIndex, count);
+            ReplaceMatchesLeftToRight(source, destination, ref replacements, oldValue, newValue, originalLength, startIndex, count);
 
             m_Chars = newArray;
             m_Position = finalLength;
             allocator.Return(oldArray);
         }
 
-        private static void ReplaceAllLeftToRight(scoped ReadOnlySpan<char> source, scoped Span<char> destination,
+        private static void ReplaceMatchesLeftToRight(scoped ReadOnlySpan<char> source, scoped Span<char> destination,
             scoped ref ValueListBuilder<int> replacements, scoped ReadOnlySpan<char> oldValue, scoped ReadOnlySpan<char> newValue,
             int originalLength, int startIndex, int count)
         {
