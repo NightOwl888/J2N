@@ -27,7 +27,15 @@ namespace J2N.Text
         /// </remarks>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         [CodeGenerationExtensionImplementation]
-        internal void ReplaceInternal(string oldValue, string? newValue) => ReplaceInternal(oldValue, newValue, 0, Length);
+        internal void ReplaceInternal(string oldValue, string? newValue)
+        {
+            if (oldValue is null)
+                ThrowHelper.ThrowArgumentNullException(ExceptionArgument.oldValue);
+            if (oldValue == string.Empty)
+                ThrowHelper.ThrowArgumentException(ExceptionResource.Arg_EmptySpan, ExceptionArgument.oldValue);
+
+            ReplaceCore(oldValue, newValue, 0, Length);
+        }
 
         /// <summary>
         /// Replaces all occurrences of a specified span in this instance with another specified span.
@@ -39,7 +47,13 @@ namespace J2N.Text
         /// </remarks>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         [CodeGenerationExtensionImplementation]
-        internal void ReplaceInternal(ReadOnlySpan<char> oldValue, ReadOnlySpan<char> newValue) => ReplaceInternal(oldValue, newValue, 0, Length);
+        internal void ReplaceInternal(ReadOnlySpan<char> oldValue, ReadOnlySpan<char> newValue)
+        {
+            if (oldValue.IsEmpty)
+                ThrowHelper.ThrowArgumentException(ExceptionResource.Arg_EmptySpan, ExceptionArgument.oldValue);
+
+            ReplaceCore(oldValue, newValue, 0, Length);
+        }
 
         /// <summary>
         /// Replaces, within a substring of this instance, all occurrences of a specified string with another specified string.
