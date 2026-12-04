@@ -129,7 +129,7 @@ namespace J2N.Text
                 if (delta != longDelta)
                     throw new OutOfMemoryException();
 
-                ReplaceMatches(ref replacements, delta, oldValue, newValue, startIndex, count);
+                ReplaceMatches(ref replacements, delta, newValue, startIndex, count);
             }
             finally
             {
@@ -160,30 +160,29 @@ namespace J2N.Text
             }
         }
 
-        private void ReplaceMatches(ref ValueListBuilder<TextMatch> replacements, int delta, ReadOnlySpan<char> oldValue, ReadOnlySpan<char> newValue, int startIndex, int count)
+        private void ReplaceMatches(ref ValueListBuilder<TextMatch> replacements, int delta, ReadOnlySpan<char> newValue, int startIndex, int count)
         {
             Debug.Assert((uint)startIndex <= (uint)Length);
             Debug.Assert(count >= 0);
             Debug.Assert(startIndex <= Length - count);
-            //Debug.Assert(!oldValue.IsEmpty);
 
             if ((uint)delta + (uint)m_Position <= (uint)m_Chars.Length)
             {
-                if (oldValue.Overlaps(m_Chars) || newValue.Overlaps(m_Chars))
+                if (newValue.Overlaps(m_Chars))
                 {
-                    ReplaceMatchesOverlapping(ref replacements, delta, oldValue, newValue, startIndex, count);
+                    ReplaceMatchesOverlapping(ref replacements, delta, newValue, startIndex, count);
                     return;
                 }
 
-                ReplaceMatchesCore(ref replacements, delta, oldValue, newValue, startIndex, count);
+                ReplaceMatchesCore(ref replacements, delta, newValue, startIndex, count);
             }
             else
             {
-                ReplaceMatchesWithExpansion(ref replacements, delta, oldValue, newValue, startIndex, count);
+                ReplaceMatchesWithExpansion(ref replacements, delta, newValue, startIndex, count);
             }
         }
 
-        private void ReplaceMatchesCore(scoped ref ValueListBuilder<TextMatch> replacements, int delta, scoped ReadOnlySpan<char> oldValue, scoped ReadOnlySpan<char> newValue, int startIndex, int count)
+        private void ReplaceMatchesCore(scoped ref ValueListBuilder<TextMatch> replacements, int delta, scoped ReadOnlySpan<char> newValue, int startIndex, int count)
         {
             Debug.Assert((uint)(m_Position + delta) <= (uint)m_Chars.Length);
 
@@ -192,114 +191,39 @@ namespace J2N.Text
 
             if (delta < 0)
             {
-                ReplaceMatchesLeftToRight(m_Chars, m_Chars, ref replacements, oldValue, newValue, originalLength, startIndex, count);
+                ReplaceMatchesLeftToRight(m_Chars, m_Chars, ref replacements, newValue, originalLength, startIndex, count);
             }
             else
             {
-                ReplaceMatchesRightToLeft(m_Chars, m_Chars, ref replacements, oldValue, newValue, originalLength, finalLength, startIndex, count, delta);
+                ReplaceMatchesRightToLeft(m_Chars, m_Chars, ref replacements, newValue, originalLength, finalLength, startIndex, count, delta);
             }
 
             m_Position = finalLength;
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private void ReplaceMatchesOverlapping(ref ValueListBuilder<TextMatch> replacements, int delta, ReadOnlySpan<char> oldValue, ReadOnlySpan<char> newValue, int startIndex, int count)
+        private void ReplaceMatchesOverlapping(ref ValueListBuilder<TextMatch> replacements, int delta, ReadOnlySpan<char> newValue, int startIndex, int count)
         {
-            bool oldOverlaps = oldValue.Overlaps(m_Chars);
-            bool newOverlaps = newValue.Overlaps(m_Chars);
+            char[]? buffer = null;
 
-            Debug.Assert(oldOverlaps || newOverlaps);
-
-            if (oldOverlaps)
+            try
             {
-                if (newOverlaps)
-                {
-                    ReplaceWithSnapshots(ref replacements, delta, oldValue, newValue, startIndex, count);
-                }
-                else
-                {
-                    ReplaceWithSnapshotOfOld(ref replacements, delta, oldValue, newValue, startIndex, count);
-                }
+                Span<char> temp = newValue.Length <= CharStackBufferSize
+                    ? stackalloc char[newValue.Length]
+                    : (buffer = LocalArrayPool.Instance.Rent(newValue.Length)).AsSpan(0, newValue.Length);
+
+                newValue.CopyTo(temp);
+
+                ReplaceMatchesCore(ref replacements, delta, temp, startIndex, count);
             }
-            else
+            finally
             {
-                ReplaceWithSnapshotOfNew(ref replacements, delta, oldValue, newValue, startIndex, count);
-            }
-
-            void ReplaceWithSnapshotOfOld(ref ValueListBuilder<TextMatch> replacements, int delta, ReadOnlySpan<char> oldValue, ReadOnlySpan<char> newValue, int startIndex, int count)
-            {
-                char[]? buffer = null;
-
-                try
-                {
-                    Span<char> temp = oldValue.Length <= CharStackBufferSize
-                        ? stackalloc char[oldValue.Length]
-                        : (buffer = LocalArrayPool.Instance.Rent(oldValue.Length)).AsSpan(0, oldValue.Length);
-
-                    oldValue.CopyTo(temp);
-
-                    ReplaceMatchesCore(ref replacements, delta, temp, newValue, startIndex, count);
-                }
-                finally
-                {
-                    if (buffer is not null)
-                        LocalArrayPool.Instance.Return(buffer);
-                }
-            }
-
-            void ReplaceWithSnapshotOfNew(ref ValueListBuilder<TextMatch> replacements, int delta, ReadOnlySpan<char> oldValue, ReadOnlySpan<char> newValue, int startIndex, int count)
-            {
-                char[]? buffer = null;
-
-                try
-                {
-                    Span<char> temp = newValue.Length <= CharStackBufferSize
-                        ? stackalloc char[newValue.Length]
-                        : (buffer = LocalArrayPool.Instance.Rent(newValue.Length)).AsSpan(0, newValue.Length);
-
-                    newValue.CopyTo(temp);
-
-                    ReplaceMatchesCore(ref replacements, delta, oldValue, temp, startIndex, count);
-                }
-                finally
-                {
-                    if (buffer is not null)
-                        LocalArrayPool.Instance.Return(buffer);
-                }
-            }
-
-            void ReplaceWithSnapshots(ref ValueListBuilder<TextMatch> replacements, int delta, ReadOnlySpan<char> oldValue, ReadOnlySpan<char> newValue, int startIndex, int count)
-            {
-                char[]? oldBuffer = null;
-                char[]? newBuffer = null;
-
-                try
-                {
-                    Span<char> oldTemp = oldValue.Length <= CharStackBufferSize
-                        ? stackalloc char[oldValue.Length]
-                        : (oldBuffer = LocalArrayPool.Instance.Rent(oldValue.Length)).AsSpan(0, oldValue.Length);
-
-                    Span<char> newTemp = newValue.Length <= CharStackBufferSize
-                        ? stackalloc char[newValue.Length]
-                        : (newBuffer = LocalArrayPool.Instance.Rent(newValue.Length)).AsSpan(0, newValue.Length);
-
-                    oldValue.CopyTo(oldTemp);
-                    newValue.CopyTo(newTemp);
-
-                    ReplaceMatchesCore(ref replacements, delta, oldTemp, newTemp, startIndex, count);
-                }
-                finally
-                {
-                    if (oldBuffer is not null)
-                        LocalArrayPool.Instance.Return(oldBuffer);
-
-                    if (newBuffer is not null)
-                        LocalArrayPool.Instance.Return(newBuffer);
-                }
+                if (buffer is not null)
+                    LocalArrayPool.Instance.Return(buffer);
             }
         }
 
-        private void ReplaceMatchesWithExpansion(ref ValueListBuilder<TextMatch> replacements, int delta, ReadOnlySpan<char> oldValue, ReadOnlySpan<char> newValue, int startIndex, int count)
+        private void ReplaceMatchesWithExpansion(ref ValueListBuilder<TextMatch> replacements, int delta, ReadOnlySpan<char> newValue, int startIndex, int count)
         {
             Debug.Assert((uint)delta + (uint)m_Position > (uint)m_Chars.Length);
 
@@ -326,7 +250,7 @@ namespace J2N.Text
                     .CopyTo(destination);
             }
 
-            ReplaceMatchesLeftToRight(source, destination, ref replacements, oldValue, newValue, originalLength, startIndex, count);
+            ReplaceMatchesLeftToRight(source, destination, ref replacements, newValue, originalLength, startIndex, count);
 
             m_Chars = newArray;
             m_Position = finalLength;
@@ -334,7 +258,7 @@ namespace J2N.Text
         }
 
         private static void ReplaceMatchesLeftToRight(scoped ReadOnlySpan<char> source, scoped Span<char> destination,
-            scoped ref ValueListBuilder<TextMatch> replacements, scoped ReadOnlySpan<char> oldValue, scoped ReadOnlySpan<char> newValue,
+            scoped ref ValueListBuilder<TextMatch> replacements, scoped ReadOnlySpan<char> newValue,
             int originalLength, int startIndex, int count)
         {
             Debug.Assert(startIndex >= 0);
@@ -403,7 +327,7 @@ namespace J2N.Text
         }
 
         private static void ReplaceMatchesRightToLeft(scoped ReadOnlySpan<char> source, scoped Span<char> destination,
-            scoped ref ValueListBuilder<TextMatch> replacements, scoped ReadOnlySpan<char> oldValue, scoped ReadOnlySpan<char> newValue,
+            scoped ref ValueListBuilder<TextMatch> replacements, scoped ReadOnlySpan<char> newValue,
             int originalLength, int finalLength, int startIndex, int count, int delta)
         {
             Debug.Assert(startIndex >= 0);
@@ -1093,7 +1017,7 @@ namespace J2N.Text
             if (delta != longDelta)
                 throw new OutOfMemoryException();
 
-            ReplaceMatches(ref replacements, delta, oldValue: default, newValue, startIndex, count);
+            ReplaceMatches(ref replacements, delta, newValue, startIndex, count);
         }
 
         #endregion ReplaceAll (from JDK String)
