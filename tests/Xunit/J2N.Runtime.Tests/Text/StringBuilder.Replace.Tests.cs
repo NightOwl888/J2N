@@ -8,6 +8,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using Xunit;
 
 namespace J2N.Text.Tests
@@ -918,6 +919,105 @@ namespace J2N.Text.Tests
             // resulting in corruption like "SS-------------\0\0".
             // With the fix (re-deriving the span after MakeRoom), it should be "SS-------------SS"
             Assert.Equal("SS-------------SS", builder.ToString());
+        }
+
+
+        public static IEnumerable<object[]> ReplaceAll_TestData()
+        {
+            yield return new object[] { "abc123def456", @"\d+", "#", "abc#def#" };
+            yield return new object[] { "cat  dog\tbird", @"\s+", "_", "cat_dog_bird" };
+            yield return new object[] { "a1b2c3", @"[0-9]", "x", "axbxcx" };
+            yield return new object[] { "ab-12_cd", @"[^a-z]+", "X", "abXcd" };
+
+            // Lookbehind and lookahead.
+            yield return new object[] { "foobarbaz foobarx", @"(?<=foo)bar(?=baz)", "X", "fooXbaz foobarx" };
+
+            // Zero-length match.
+            yield return new object[] { "abc", @"(?=b)", "_", "a_bc" };
+        }
+
+        public static IEnumerable<object[]> ReplaceAll_Range_TestData()
+        {
+            yield return new object[] { "ab12cd34ef", @"\d+", "#", 2, 6, "ab#cd#ef" };
+
+            // Matches crossing either range boundary are not replaced.
+            yield return new object[] { "ab12cd34ef", @"\d+", "#", 3, 4, "ab12cd34ef" };
+
+            // Lookbehind/lookahead must see the original text outside the range.
+            yield return new object[] { "foobarbaz", @"(?<=foo)bar(?=baz)", "X", 3, 3, "fooXbaz" };
+
+            yield return new object[] { "a1b2c3", @"[0-9]", "x", 0, 2, "axb2c3" };
+
+            // No match in the selected range.
+            yield return new object[] { "abc123", @"\d+", "#", 0, 3, "abc123" };
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_TestData))]
+        public void ReplaceAll_String(string value, string pattern, string newValue, string expected)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+
+            builder.ReplaceAll(pattern, newValue);
+
+            Assert.Equal(expected, builder.ToString());
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_TestData))]
+        public void ReplaceAll_Regex(string value, string pattern, string newValue, string expected)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+            Regex regex = new Regex(pattern);
+
+            builder.ReplaceAll(regex, newValue);
+
+            Assert.Equal(expected, builder.ToString());
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_Range_TestData))]
+        public void ReplaceAll_String_Int32_Int32(string value, string pattern, string newValue, int startIndex, int count, string expected)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+
+            builder.ReplaceAll(pattern, newValue, startIndex, count);
+
+            Assert.Equal(expected, builder.ToString());
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_Range_TestData))]
+        public void ReplaceAll_Regex_Int32_Int32(string value, string pattern, string newValue, int startIndex, int count, string expected)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+            Regex regex = new Regex(pattern);
+
+            builder.ReplaceAll(regex, newValue, startIndex, count);
+
+            Assert.Equal(expected, builder.ToString());
+        }
+
+        [Fact]
+        public void ReplaceAll_Regex_RightToLeft()
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory("a12b345c");
+            Regex regex = new Regex(@"\d+", RegexOptions.RightToLeft);
+
+            builder.ReplaceAll(regex, "#");
+
+            Assert.Equal("a#b#c", builder.ToString());
+        }
+
+        [Fact]
+        public void ReplaceAll_Regex_RightToLeft_Range()
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory("a12b345c");
+            Regex regex = new Regex(@"\d+", RegexOptions.RightToLeft);
+
+            builder.ReplaceAll(regex, "#", 1, 7);
+
+            Assert.Equal("a#b#c", builder.ToString());
         }
     }
 }

@@ -9,6 +9,7 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace J2N.Text
 {
@@ -105,7 +106,16 @@ namespace J2N.Text
                 if (replacements.Length == 0)
                     return;
 
-                ReplaceMatches(ref replacements, oldValue, newValue, startIndex, count);
+                // We calculate delta rather than loop, since we know that oldValue.Length doesn't vary
+                int deltaPerMatch = newValue.Length - oldValue.Length;
+
+                long longDelta = (long)deltaPerMatch * replacements.Length;
+                int delta = (int)longDelta;
+
+                if (delta != longDelta)
+                    throw new OutOfMemoryException();
+
+                ReplaceMatches(ref replacements, delta, oldValue, newValue, startIndex, count);
             }
             finally
             {
@@ -136,20 +146,12 @@ namespace J2N.Text
             }
         }
 
-        private void ReplaceMatches(ref ValueListBuilder<TextMatch> replacements, ReadOnlySpan<char> oldValue, ReadOnlySpan<char> newValue, int startIndex, int count)
+        private void ReplaceMatches(ref ValueListBuilder<TextMatch> replacements, int delta, ReadOnlySpan<char> oldValue, ReadOnlySpan<char> newValue, int startIndex, int count)
         {
             Debug.Assert((uint)startIndex <= (uint)Length);
             Debug.Assert(count >= 0);
             Debug.Assert(startIndex <= Length - count);
-            Debug.Assert(!oldValue.IsEmpty);
-
-            int deltaPerMatch = newValue.Length - oldValue.Length;
-
-            long longDelta = (long)deltaPerMatch * replacements.Length;
-            int delta = (int)longDelta;
-
-            if (delta != longDelta)
-                throw new OutOfMemoryException();
+            //Debug.Assert(!oldValue.IsEmpty);
 
             if ((uint)delta + (uint)m_Position <= (uint)m_Chars.Length)
             {
@@ -806,6 +808,281 @@ namespace J2N.Text
         }
 
         #endregion Replace (JDK overloads)
+
+        #region ReplaceAll (from JDK String)
+
+        /// <summary>
+        /// Replaces all occurrences that match the specified regular expression with the specified replacement string.
+        /// </summary>
+        /// <remarks>
+        /// The public API and full documentation live in
+        /// <see cref="MutableTextBufferExtensions.ReplaceAll{TBuilder}(TBuilder, Regex, ReadOnlySpan{char})"/>.
+        /// Update that documentation if the behavior changes.
+        /// </remarks>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        [CodeGenerationExtensionImplementation]
+        internal void ReplaceAllInternal(Regex pattern, ReadOnlySpan<char> newValue)
+        {
+            if (pattern is null)
+                ThrowHelper.ThrowArgumentNullException(ExceptionArgument.pattern);
+
+            ReplaceAllCore(pattern, newValue, 0, Length);
+        }
+
+        /// <summary>
+        /// Replaces all occurrences that match the specified regular expression with the specified replacement string.
+        /// </summary>
+        /// <remarks>
+        /// The public API and full documentation live in
+        /// <see cref="MutableTextBufferExtensions.ReplaceAll{TBuilder}(TBuilder, string, ReadOnlySpan{char})"/>.
+        /// Update that documentation if the behavior changes.
+        /// </remarks>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        [CodeGenerationExtensionImplementation]
+        internal void ReplaceAllInternal(string pattern, ReadOnlySpan<char> newValue)
+        {
+            if (pattern is null)
+                ThrowHelper.ThrowArgumentNullException(ExceptionArgument.pattern);
+
+            ReplaceAllCore(pattern, newValue, 0, Length);
+        }
+
+        /// <summary>
+        /// Replaces all occurrences within the specified substring that match the specified regular expression
+        /// with the specified replacement string.
+        /// </summary>
+        /// <remarks>
+        /// The public API and full documentation live in
+        /// <see cref="MutableTextBufferExtensions.ReplaceAll{TBuilder}(TBuilder, Regex, ReadOnlySpan{char}, int, int)"/>.
+        /// Update that documentation if the behavior changes.
+        /// </remarks>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        [CodeGenerationExtensionImplementation]
+        internal void ReplaceAllInternal(Regex pattern, ReadOnlySpan<char> newValue, int startIndex, int count)
+        {
+            if (pattern is null)
+                ThrowHelper.ThrowArgumentNullException(ExceptionArgument.pattern);
+
+            int currentLength = Length;
+            if ((uint)startIndex > (uint)currentLength)
+                ThrowHelper.ThrowStartIndexArgumentOutOfRange_ArgumentOutOfRange_IndexMustBeLessOrEqual(startIndex);
+            if (count < 0 || startIndex > currentLength - count)
+                ThrowHelper.ThrowArgumentOutOfRangeException(count, ExceptionArgument.count, ExceptionResource.ArgumentOutOfRange_IndexMustBeLessOrEqual);
+
+            ReplaceAllCore(pattern, newValue, startIndex, count);
+        }
+
+        /// <summary>
+        /// Replaces all occurrences within the specified substring that match the specified regular expression
+        /// with the specified replacement string.
+        /// </summary>
+        /// <remarks>
+        /// The public API and full documentation live in
+        /// <see cref="MutableTextBufferExtensions.ReplaceAll{TBuilder}(TBuilder, string, ReadOnlySpan{char}, int, int)"/>.
+        /// Update that documentation if the behavior changes.
+        /// </remarks>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        [CodeGenerationExtensionImplementation]
+        internal void ReplaceAllInternal(string pattern, ReadOnlySpan<char> newValue, int startIndex, int count)
+        {
+            if (pattern is null)
+                ThrowHelper.ThrowArgumentNullException(ExceptionArgument.pattern);
+
+            int currentLength = Length;
+            if ((uint)startIndex > (uint)currentLength)
+                ThrowHelper.ThrowStartIndexArgumentOutOfRange_ArgumentOutOfRange_IndexMustBeLessOrEqual(startIndex);
+            if (count < 0 || startIndex > currentLength - count)
+                ThrowHelper.ThrowArgumentOutOfRangeException(count, ExceptionArgument.count, ExceptionResource.ArgumentOutOfRange_IndexMustBeLessOrEqual);
+
+            ReplaceAllCore(pattern, newValue, startIndex, count);
+        }
+
+        private void ReplaceAllCore(Regex pattern, ReadOnlySpan<char> newValue, int startIndex, int count)
+        {
+            if (RequiresReplacementParsing(newValue))
+            {
+                ReplaceAllWithReplacements(pattern, newValue, startIndex, count);
+                return;
+            }
+
+            var replacements = new ValueListBuilder<TextMatch>(stackalloc TextMatch[64]);
+
+            try
+            {
+                FindMatches(ref replacements, pattern, m_Chars.AsSpan(0, m_Position), startIndex, count);
+
+                if (replacements.Length == 0)
+                    return;
+
+                ReplaceMatches(ref replacements, newValue, startIndex, count);
+            }
+            finally
+            {
+                replacements.Dispose();
+            }
+        }
+
+        private void ReplaceAllCore(string pattern, ReadOnlySpan<char> newValue, int startIndex, int count)
+        {
+            if (RequiresReplacementParsing(newValue))
+            {
+                ReplaceAllWithReplacements(new Regex(pattern), newValue, startIndex, count);
+                return;
+            }
+
+            var replacements = new ValueListBuilder<TextMatch>(stackalloc TextMatch[64]);
+
+            try
+            {
+                FindMatches(ref replacements, m_Chars.AsSpan(0, m_Position), pattern, startIndex, count);
+
+                if (replacements.Length == 0)
+                    return;
+
+                ReplaceMatches(ref replacements, newValue, startIndex, count);
+            }
+            finally
+            {
+                replacements.Dispose();
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static bool RequiresReplacementParsing(ReadOnlySpan<char> replacement)
+        {
+            // If the regex contains a backslash or dollar sign, we need to parse the replacement string
+            // to handle backreferences and escape sequences.
+            return replacement.IndexOfAny('\\', '$') >= 0;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static void AppendMatch(ref ValueListBuilder<TextMatch> replacements, int matchIndex, int matchLength, int startIndex, int rangeEnd)
+        {
+            if (matchIndex < startIndex || (uint)matchIndex + (uint)matchLength > (uint)rangeEnd)
+                return;
+
+            replacements.Append(new TextMatch(matchIndex, matchLength));
+        }
+
+        private void ReplaceAllWithReplacements(Regex pattern, ReadOnlySpan<char> newValue, int startIndex, int count)
+        {
+            throw new NotImplementedException(
+                "Regex replacement strings containing escape or capture syntax are not yet supported.");
+        }
+
+        private static void FindMatches(ref ValueListBuilder<TextMatch> replacements, Regex pattern, scoped ReadOnlySpan<char> source, int startIndex, int count)
+        {
+            int rangeEnd = startIndex + count;
+
+#if FEATURE_REGEX_ENUMERATEMATCHES
+            if (!pattern.RightToLeft)
+            {
+                Regex.ValueMatchEnumerator matches = pattern.EnumerateMatches(source);
+
+                while (matches.MoveNext())
+                {
+                    ValueMatch match = matches.Current;
+
+                    AppendMatch(
+                        ref replacements,
+                        match.Index,
+                        match.Length,
+                        startIndex,
+                        rangeEnd);
+                }
+
+                return;
+            }
+#endif
+
+            // The legacy API requires a string. This is also used for RightToLeft
+            // matching so that the results can be recorded in ascending index order.
+            string input = source.ToString();
+            MatchCollection stringMatches = pattern.Matches(input);
+
+            if (pattern.RightToLeft)
+            {
+                for (int i = stringMatches.Count - 1; i >= 0; i--)
+                {
+                    Match match = stringMatches[i];
+
+                    AppendMatch(
+                        ref replacements,
+                        match.Index,
+                        match.Length,
+                        startIndex,
+                        rangeEnd);
+                }
+            }
+            else
+            {
+                foreach (Match match in stringMatches)
+                {
+                    AppendMatch(
+                        ref replacements,
+                        match.Index,
+                        match.Length,
+                        startIndex,
+                        rangeEnd);
+                }
+            }
+        }
+
+        private static void FindMatches(ref ValueListBuilder<TextMatch> replacements, scoped ReadOnlySpan<char> source, string pattern, int startIndex, int count)
+        {
+            int rangeEnd = startIndex + count;
+
+#if FEATURE_REGEX_ENUMERATEMATCHES
+            Regex.ValueMatchEnumerator matches = Regex.EnumerateMatches(source, pattern);
+
+            while (matches.MoveNext())
+            {
+                ValueMatch match = matches.Current;
+
+                AppendMatch(
+                    ref replacements,
+                    match.Index,
+                    match.Length,
+                    startIndex,
+                    rangeEnd);
+            }
+#else
+            // The legacy API requires a string.
+            string input = source.ToString();
+            MatchCollection stringMatches = Regex.Matches(input, pattern);
+
+            foreach (Match match in stringMatches)
+            {
+                AppendMatch(
+                    ref replacements,
+                    match.Index,
+                    match.Length,
+                    startIndex,
+                    rangeEnd);
+            }
+#endif
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private void ReplaceMatches(ref ValueListBuilder<TextMatch> replacements, ReadOnlySpan<char> newValue, int startIndex, int count)
+        {
+            long longDelta = 0;
+
+            for (int i = 0; i < replacements.Length; i++)
+            {
+                TextMatch match = replacements[i];
+                longDelta += (long)newValue.Length - match.Length;
+            }
+
+            int delta = (int)longDelta;
+
+            if (delta != longDelta)
+                throw new OutOfMemoryException();
+
+            ReplaceMatches(ref replacements, delta, oldValue: default, newValue, startIndex, count);
+        }
+
+        #endregion ReplaceAll (from JDK String)
 
         #region Private helpers
 

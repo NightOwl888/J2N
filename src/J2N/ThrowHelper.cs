@@ -1200,6 +1200,8 @@ namespace J2N
                     return "output";
                 case ExceptionArgument.owner:
                     return "owner";
+                case ExceptionArgument.pattern:
+                    return "pattern";
                 case ExceptionArgument.position:
                     return "position";
                 case ExceptionArgument.position1:
@@ -1747,6 +1749,7 @@ namespace J2N
         other,
         output,
         owner,
+        pattern,
         position,
         position1,
         position2,

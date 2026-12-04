@@ -20,6 +20,7 @@ using J2N.CodeGeneration;
 using System;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace J2N.Text
 {
@@ -330,5 +331,197 @@ namespace J2N.Text
         }
 
         // J2N: Moved ICharSequence overload to the J2N namespace
+
+        /// <summary>
+        /// Replaces all occurrences that match the specified regular expression with the specified replacement string.
+        /// </summary>
+        /// <typeparam name="TBuilder">The type of the target builder.</typeparam>
+        /// <param name="text">The target builder.</param>
+        /// <param name="pattern">The regular expression that identifies substrings to replace.</param>
+        /// <param name="newValue">The replacement string. This value may include backreferences and escape sequences.</param>
+        /// <returns>A reference to this instance after the operation has completed.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="pattern"/> is <see langword="null"/>.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Enlarging the value of this instance would exceed <see cref="MutableTextBuffer.MaxCapacity"/>.</exception>
+        /// <remarks>
+        /// This method is similar to the Java <c>String.replaceAll()</c> method. The specified regular expression
+        /// is used to identify the portions of the current value to replace, and the replacement string determines
+        /// the text that is substituted for each match.
+        /// <para/>
+        /// The replacement string may contain backreferences and escape sequences that are interpreted during
+        /// replacement. To insert a literal character that would otherwise be interpreted specially, use the
+        /// appropriate escape sequence.
+        /// <para/>
+        /// If the replacement string is empty, each matching portion is removed. If no matches are found, the
+        /// value of this instance remains unchanged.
+        /// <para/>
+        /// Matching is performed against the current value of this instance. The regular expression may use
+        /// constructs such as character classes, grouping, lookahead, and lookbehind to determine which portions
+        /// match. When a <see cref="Regex"/> instance is supplied, its options and other configuration are used.
+        /// </remarks>
+        /// <seealso cref="Regex"/>
+        /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, string, ReadOnlySpan{char})" />
+        /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, Regex, ReadOnlySpan{char}, int, int)" />
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        [CodeGenerationGenerateForwarder]
+        public static TBuilder ReplaceAll<TBuilder>(this TBuilder text, Regex pattern, ReadOnlySpan<char> newValue)
+            where TBuilder : MutableTextBuffer
+        {
+            if (text is null)
+                ThrowHelper.ThrowArgumentNullException(ExceptionArgument.text);
+
+            text.ReplaceAllInternal(pattern, newValue);
+            return text;
+        }
+
+        /// <summary>
+        /// Replaces all occurrences that match the specified regular expression with the specified replacement string.
+        /// </summary>
+        /// <typeparam name="TBuilder">The type of the target builder.</typeparam>
+        /// <param name="text">The target builder.</param>
+        /// <param name="pattern">The regular expression pattern that identifies substrings to replace.</param>
+        /// <param name="newValue">The replacement string. This value may include backreferences and escape sequences.</param>
+        /// <returns>A reference to this instance after the operation has completed.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="pattern"/> is <see langword="null"/>.</exception>
+        /// <exception cref="ArgumentException"><paramref name="pattern"/> contains invalid regular expression syntax.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Enlarging the value of this instance would exceed <see cref="MutableTextBuffer.MaxCapacity"/>.</exception>
+        /// <remarks>
+        /// This method is similar to the Java <c>String.replaceAll()</c> method. The specified regular expression
+        /// is used to identify the portions of the current value to replace, and the replacement string determines
+        /// the text that is substituted for each match.
+        /// <para/>
+        /// The replacement string may contain backreferences and escape sequences that are interpreted during
+        /// replacement. To insert a literal character that would otherwise be interpreted specially, use the
+        /// appropriate escape sequence.
+        /// <para/>
+        /// If the replacement string is empty, each matching portion is removed. If no matches are found, the
+        /// value of this instance remains unchanged.
+        /// <para/>
+        /// Matching is performed against the current value of this instance. The regular expression may use
+        /// constructs such as character classes, grouping, lookahead, and lookbehind to determine which portions
+        /// match.
+        /// </remarks>
+        /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, Regex, ReadOnlySpan{char})"/>
+        /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, string, ReadOnlySpan{char}, int, int)"/>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        [CodeGenerationGenerateForwarder]
+        public static TBuilder ReplaceAll<TBuilder>(this TBuilder text, string pattern, ReadOnlySpan<char> newValue)
+            where TBuilder : MutableTextBuffer
+        {
+            if (text is null)
+                ThrowHelper.ThrowArgumentNullException(ExceptionArgument.text);
+
+            text.ReplaceAllInternal(pattern, newValue);
+            return text;
+        }
+
+        /// <summary>
+        /// Replaces all occurrences within the specified substring that match the specified regular expression
+        /// with the specified replacement string.
+        /// </summary>
+        /// <typeparam name="TBuilder">The type of the target builder.</typeparam>
+        /// <param name="text">The target builder.</param>
+        /// <param name="pattern">The regular expression that identifies substrings to replace.</param>
+        /// <param name="newValue">The replacement string. This value may include backreferences and escape sequences.</param>
+        /// <param name="startIndex">The zero-based starting position of the range in which to replace matches.</param>
+        /// <param name="count">The number of characters in the range in which to replace matches.</param>
+        /// <returns>A reference to this instance after the operation has completed.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="pattern"/> is <see langword="null"/>.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">
+        /// <paramref name="startIndex"/> or <paramref name="count"/> is less than zero.
+        /// <para/>
+        /// -or-
+        /// <para/>
+        /// <paramref name="startIndex"/> plus <paramref name="count"/> is greater than the length of the current instance.
+        /// </exception>
+        /// <remarks>
+        /// This method is similar to the Java <c>String.replaceAll()</c> method. The specified regular expression
+        /// is used to identify the portions of the current value to replace, and the replacement string determines
+        /// the text that is substituted for each match.
+        /// <para/>
+        /// The replacement string may contain backreferences and escape sequences that are interpreted during
+        /// replacement. To insert a literal character that would otherwise be interpreted specially, use the
+        /// appropriate escape sequence.
+        /// <para/>
+        /// If the replacement string is empty, each matching portion is removed. If no matches are found, the
+        /// value of this instance remains unchanged.
+        /// <para/>
+        /// Matching is performed against the current value of this instance. The regular expression may use
+        /// constructs such as character classes, grouping, lookahead, and lookbehind to determine which portions
+        /// match. When a <see cref="Regex"/> instance is supplied, its options and other configuration are used.
+        /// <para/>
+        /// Only matches that are entirely contained within the range specified by
+        /// <paramref name="startIndex"/> and <paramref name="count"/> are replaced. The regular expression
+        /// is still evaluated against the entire value, allowing lookahead and lookbehind expressions to
+        /// inspect characters outside the specified range.
+        /// </remarks>
+        /// <seealso cref="Regex"/>
+        /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, Regex, ReadOnlySpan{char})"/>
+        /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, string, ReadOnlySpan{char}, int, int)"/>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        [CodeGenerationGenerateForwarder]
+        public static TBuilder ReplaceAll<TBuilder>(this TBuilder text, Regex pattern, ReadOnlySpan<char> newValue, int startIndex, int count)
+            where TBuilder : MutableTextBuffer
+        {
+            if (text is null)
+                ThrowHelper.ThrowArgumentNullException(ExceptionArgument.text);
+
+            text.ReplaceAllInternal(pattern, newValue, startIndex, count);
+            return text;
+        }
+
+        /// <summary>
+        /// Replaces all occurrences within the specified substring that match the specified regular expression
+        /// with the specified replacement string.
+        /// </summary>
+        /// <typeparam name="TBuilder">The type of the target builder.</typeparam>
+        /// <param name="text">The target builder.</param>
+        /// <param name="pattern">The regular expression pattern that identifies substrings to replace.</param>
+        /// <param name="newValue">The replacement string. This value may include backreferences and escape sequences.</param>
+        /// <param name="startIndex">The zero-based starting position of the range in which to replace matches.</param>
+        /// <param name="count">The number of characters in the range in which to replace matches.</param>
+        /// <returns>A reference to this instance after the operation has completed.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="pattern"/> is <see langword="null"/>.</exception>
+        /// <exception cref="ArgumentException"><paramref name="pattern"/> contains invalid regular expression syntax.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">
+        /// <paramref name="startIndex"/> or <paramref name="count"/> is less than zero.
+        /// <para/>
+        /// -or-
+        /// <para/>
+        /// <paramref name="startIndex"/> plus <paramref name="count"/> is greater than the length of the current instance.
+        /// </exception>
+        /// <remarks>
+        /// This method is similar to the Java <c>String.replaceAll()</c> method. The specified regular expression
+        /// is used to identify the portions of the current value to replace, and the replacement string determines
+        /// the text that is substituted for each match.
+        /// <para/>
+        /// The replacement string may contain backreferences and escape sequences that are interpreted during
+        /// replacement. To insert a literal character that would otherwise be interpreted specially, use the
+        /// appropriate escape sequence.
+        /// <para/>
+        /// If the replacement string is empty, each matching portion is removed. If no matches are found, the
+        /// value of this instance remains unchanged.
+        /// <para/>
+        /// Matching is performed against the current value of this instance. The regular expression may use
+        /// constructs such as character classes, grouping, lookahead, and lookbehind to determine which portions
+        /// match.
+        /// <para/>
+        /// Only matches that are entirely contained within the range specified by
+        /// <paramref name="startIndex"/> and <paramref name="count"/> are replaced. The regular expression
+        /// is still evaluated against the entire value, allowing lookahead and lookbehind expressions to
+        /// inspect characters outside the specified range.
+        /// </remarks>
+        /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, string, ReadOnlySpan{char})"/>
+        /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, Regex, ReadOnlySpan{char}, int, int)"/>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        [CodeGenerationGenerateForwarder]
+        public static TBuilder ReplaceAll<TBuilder>(this TBuilder text, string pattern, ReadOnlySpan<char> newValue, int startIndex, int count)
+            where TBuilder : MutableTextBuffer
+        {
+            if (text is null)
+                ThrowHelper.ThrowArgumentNullException(ExceptionArgument.text);
+
+            text.ReplaceAllInternal(pattern, newValue, startIndex, count);
+            return text;
+        }
     }
 }
