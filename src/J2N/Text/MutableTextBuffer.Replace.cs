@@ -754,17 +754,19 @@ namespace J2N.Text
         /// </summary>
         /// <remarks>
         /// The public API and full documentation live in
-        /// <see cref="MutableTextBufferExtensions.ReplaceAll{TBuilder}(TBuilder, Regex, ReadOnlySpan{char})"/>.
+        /// <see cref="MutableTextBufferExtensions.ReplaceAll{TBuilder}(TBuilder, Regex, ReadOnlySpan{char}, int)"/>.
         /// Update that documentation if the behavior changes.
         /// </remarks>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         [CodeGenerationExtensionImplementation]
-        internal void ReplaceAllInternal(Regex pattern, ReadOnlySpan<char> newValue)
+        internal void ReplaceAllInternal(Regex pattern, ReadOnlySpan<char> newValue, int replaceCount = default)
         {
             if (pattern is null)
                 ThrowHelper.ThrowArgumentNullException(ExceptionArgument.pattern);
+            if (replaceCount < 0)
+                ThrowHelper.ThrowArgumentOutOfRangeException_NeedNonNegNum(replaceCount, ExceptionArgument.replaceCount);
 
-            ReplaceAllCore(pattern, newValue, 0, Length);
+            ReplaceAllCore(pattern, newValue, 0, Length, replaceCount);
         }
 
         /// <summary>
@@ -772,17 +774,19 @@ namespace J2N.Text
         /// </summary>
         /// <remarks>
         /// The public API and full documentation live in
-        /// <see cref="MutableTextBufferExtensions.ReplaceAll{TBuilder}(TBuilder, string, ReadOnlySpan{char})"/>.
+        /// <see cref="MutableTextBufferExtensions.ReplaceAll{TBuilder}(TBuilder, string, ReadOnlySpan{char}, int)"/>.
         /// Update that documentation if the behavior changes.
         /// </remarks>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         [CodeGenerationExtensionImplementation]
-        internal void ReplaceAllInternal(string pattern, ReadOnlySpan<char> newValue)
+        internal void ReplaceAllInternal(string pattern, ReadOnlySpan<char> newValue, int replaceCount = default)
         {
             if (pattern is null)
                 ThrowHelper.ThrowArgumentNullException(ExceptionArgument.pattern);
+            if (replaceCount < 0)
+                ThrowHelper.ThrowArgumentOutOfRangeException_NeedNonNegNum(replaceCount, ExceptionArgument.replaceCount);
 
-            ReplaceAllCore(pattern, newValue, 0, Length);
+            ReplaceAllCore(pattern, newValue, 0, Length, replaceCount);
         }
 
         /// <summary>
@@ -791,12 +795,12 @@ namespace J2N.Text
         /// </summary>
         /// <remarks>
         /// The public API and full documentation live in
-        /// <see cref="MutableTextBufferExtensions.ReplaceAll{TBuilder}(TBuilder, Regex, ReadOnlySpan{char}, int, int)"/>.
+        /// <see cref="MutableTextBufferExtensions.ReplaceAll{TBuilder}(TBuilder, Regex, ReadOnlySpan{char}, int, int, int)"/>.
         /// Update that documentation if the behavior changes.
         /// </remarks>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         [CodeGenerationExtensionImplementation]
-        internal void ReplaceAllInternal(Regex pattern, ReadOnlySpan<char> newValue, int startIndex, int count)
+        internal void ReplaceAllInternal(Regex pattern, ReadOnlySpan<char> newValue, int startIndex, int count, int replaceCount = default)
         {
             if (pattern is null)
                 ThrowHelper.ThrowArgumentNullException(ExceptionArgument.pattern);
@@ -806,8 +810,10 @@ namespace J2N.Text
                 ThrowHelper.ThrowStartIndexArgumentOutOfRange_ArgumentOutOfRange_IndexMustBeLessOrEqual(startIndex);
             if (count < 0 || startIndex > currentLength - count)
                 ThrowHelper.ThrowArgumentOutOfRangeException(count, ExceptionArgument.count, ExceptionResource.ArgumentOutOfRange_IndexMustBeLessOrEqual);
+            if (replaceCount < 0)
+                ThrowHelper.ThrowArgumentOutOfRangeException_NeedNonNegNum(replaceCount, ExceptionArgument.replaceCount);
 
-            ReplaceAllCore(pattern, newValue, startIndex, count);
+            ReplaceAllCore(pattern, newValue, startIndex, count, replaceCount);
         }
 
         /// <summary>
@@ -816,12 +822,12 @@ namespace J2N.Text
         /// </summary>
         /// <remarks>
         /// The public API and full documentation live in
-        /// <see cref="MutableTextBufferExtensions.ReplaceAll{TBuilder}(TBuilder, string, ReadOnlySpan{char}, int, int)"/>.
+        /// <see cref="MutableTextBufferExtensions.ReplaceAll{TBuilder}(TBuilder, string, ReadOnlySpan{char}, int, int, int)"/>.
         /// Update that documentation if the behavior changes.
         /// </remarks>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         [CodeGenerationExtensionImplementation]
-        internal void ReplaceAllInternal(string pattern, ReadOnlySpan<char> newValue, int startIndex, int count)
+        internal void ReplaceAllInternal(string pattern, ReadOnlySpan<char> newValue, int startIndex, int count, int replaceCount = default)
         {
             if (pattern is null)
                 ThrowHelper.ThrowArgumentNullException(ExceptionArgument.pattern);
@@ -831,11 +837,13 @@ namespace J2N.Text
                 ThrowHelper.ThrowStartIndexArgumentOutOfRange_ArgumentOutOfRange_IndexMustBeLessOrEqual(startIndex);
             if (count < 0 || startIndex > currentLength - count)
                 ThrowHelper.ThrowArgumentOutOfRangeException(count, ExceptionArgument.count, ExceptionResource.ArgumentOutOfRange_IndexMustBeLessOrEqual);
+            if (replaceCount < 0)
+                ThrowHelper.ThrowArgumentOutOfRangeException_NeedNonNegNum(replaceCount, ExceptionArgument.replaceCount);
 
-            ReplaceAllCore(pattern, newValue, startIndex, count);
+            ReplaceAllCore(pattern, newValue, startIndex, count, replaceCount);
         }
 
-        private void ReplaceAllCore(Regex pattern, ReadOnlySpan<char> newValue, int startIndex, int count)
+        private void ReplaceAllCore(Regex pattern, ReadOnlySpan<char> newValue, int startIndex, int count, int replaceCount)
         {
             if (RequiresReplacementParsing(newValue))
             {
@@ -847,7 +855,7 @@ namespace J2N.Text
 
             try
             {
-                FindMatches(ref replacements, pattern, m_Chars.AsSpan(0, m_Position), startIndex, count);
+                FindMatches(ref replacements, pattern, m_Chars.AsSpan(0, m_Position), startIndex, count, replaceCount);
 
                 if (replacements.Length == 0)
                     return;
@@ -860,7 +868,7 @@ namespace J2N.Text
             }
         }
 
-        private void ReplaceAllCore(string pattern, ReadOnlySpan<char> newValue, int startIndex, int count)
+        private void ReplaceAllCore(string pattern, ReadOnlySpan<char> newValue, int startIndex, int count, int replaceCount)
         {
             if (RequiresReplacementParsing(newValue))
             {
@@ -872,7 +880,7 @@ namespace J2N.Text
 
             try
             {
-                FindMatches(ref replacements, m_Chars.AsSpan(0, m_Position), pattern, startIndex, count);
+                FindMatches(ref replacements, m_Chars.AsSpan(0, m_Position), pattern, startIndex, count, replaceCount);
 
                 if (replacements.Length == 0)
                     return;
@@ -894,12 +902,14 @@ namespace J2N.Text
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static void AppendMatch(ref ValueListBuilder<TextMatch> replacements, int matchIndex, int matchLength, int startIndex, int rangeEnd)
+        private static bool AppendMatch(ref ValueListBuilder<TextMatch> replacements, int matchIndex, int matchLength, int startIndex, int rangeEnd, int replaceCount)
         {
             if (matchIndex < startIndex || (uint)matchIndex + (uint)matchLength > (uint)rangeEnd)
-                return;
+                return true;
 
             replacements.Append(new TextMatch(matchIndex, matchLength));
+
+            return replaceCount == 0 || replacements.Length < replaceCount;
         }
 
         private void ReplaceAllWithReplacements(Regex pattern, ReadOnlySpan<char> newValue, int startIndex, int count)
@@ -908,7 +918,7 @@ namespace J2N.Text
                 "Regex replacement strings containing escape or capture syntax are not yet supported.");
         }
 
-        private static void FindMatches(ref ValueListBuilder<TextMatch> replacements, Regex pattern, scoped ReadOnlySpan<char> source, int startIndex, int count)
+        private static void FindMatches(ref ValueListBuilder<TextMatch> replacements, Regex pattern, scoped ReadOnlySpan<char> source, int startIndex, int count, int replaceCount)
         {
             int rangeEnd = startIndex + count;
 
@@ -921,12 +931,16 @@ namespace J2N.Text
                 {
                     ValueMatch match = matches.Current;
 
-                    AppendMatch(
+                    if (!AppendMatch(
                         ref replacements,
                         match.Index,
                         match.Length,
                         startIndex,
-                        rangeEnd);
+                        rangeEnd,
+                        replaceCount))
+                    {
+                        break;
+                    }
                 }
 
                 return;
@@ -940,33 +954,47 @@ namespace J2N.Text
 
             if (pattern.RightToLeft)
             {
-                for (int i = stringMatches.Count - 1; i >= 0; i--)
+                int matchCount = stringMatches.Count;
+
+                // Select matches in the order they were discovered (right to left).
+                for (int i = 0; i < matchCount; i++)
                 {
                     Match match = stringMatches[i];
 
-                    AppendMatch(
+                    if (!AppendMatch(
                         ref replacements,
                         match.Index,
                         match.Length,
                         startIndex,
-                        rangeEnd);
+                        rangeEnd,
+                        replaceCount))
+                    {
+                        break;
+                    }
                 }
+
+                // The matches were recorded in reverse order, so we need to reverse them back to ascending index order.
+                replacements.Reverse();
             }
             else
             {
                 foreach (Match match in stringMatches)
                 {
-                    AppendMatch(
+                    if (!AppendMatch(
                         ref replacements,
                         match.Index,
                         match.Length,
                         startIndex,
-                        rangeEnd);
+                        rangeEnd,
+                        replaceCount))
+                    {
+                        break;
+                    }
                 }
             }
         }
 
-        private static void FindMatches(ref ValueListBuilder<TextMatch> replacements, scoped ReadOnlySpan<char> source, string pattern, int startIndex, int count)
+        private static void FindMatches(ref ValueListBuilder<TextMatch> replacements, scoped ReadOnlySpan<char> source, string pattern, int startIndex, int count, int replaceCount)
         {
             int rangeEnd = startIndex + count;
 
@@ -977,12 +1005,16 @@ namespace J2N.Text
             {
                 ValueMatch match = matches.Current;
 
-                AppendMatch(
+                if (!AppendMatch(
                     ref replacements,
                     match.Index,
                     match.Length,
                     startIndex,
-                    rangeEnd);
+                    rangeEnd,
+                    replaceCount))
+                {
+                    break;
+                }
             }
 #else
             // The legacy API requires a string.
@@ -991,12 +1023,16 @@ namespace J2N.Text
 
             foreach (Match match in stringMatches)
             {
-                AppendMatch(
+                if (!AppendMatch(
                     ref replacements,
                     match.Index,
                     match.Length,
                     startIndex,
-                    rangeEnd);
+                    rangeEnd,
+                    replaceCount))
+                {
+                    break;
+                }
             }
 #endif
         }

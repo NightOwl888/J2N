@@ -339,6 +339,7 @@ namespace J2N.Text
         /// <param name="text">The target builder.</param>
         /// <param name="pattern">The regular expression that identifies substrings to replace.</param>
         /// <param name="newValue">The replacement string. This value may include backreferences and escape sequences.</param>
+        /// <param name="replaceCount">The maximum number of matches to replace, or <c>0</c> to replace all matches.</param>
         /// <returns>A reference to this instance after the operation has completed.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="pattern"/> is <see langword="null"/>.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Enlarging the value of this instance would exceed <see cref="MutableTextBuffer.MaxCapacity"/>.</exception>
@@ -359,17 +360,17 @@ namespace J2N.Text
         /// match. When a <see cref="Regex"/> instance is supplied, its options and other configuration are used.
         /// </remarks>
         /// <seealso cref="Regex"/>
-        /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, string, ReadOnlySpan{char})" />
-        /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, Regex, ReadOnlySpan{char}, int, int)" />
+        /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, string, ReadOnlySpan{char}, int)" />
+        /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, Regex, ReadOnlySpan{char}, int, int, int)" />
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         [CodeGenerationGenerateForwarder]
-        public static TBuilder ReplaceAll<TBuilder>(this TBuilder text, Regex pattern, ReadOnlySpan<char> newValue)
+        public static TBuilder ReplaceAll<TBuilder>(this TBuilder text, Regex pattern, ReadOnlySpan<char> newValue, int replaceCount = 0)
             where TBuilder : MutableTextBuffer
         {
             if (text is null)
                 ThrowHelper.ThrowArgumentNullException(ExceptionArgument.text);
 
-            text.ReplaceAllInternal(pattern, newValue);
+            text.ReplaceAllInternal(pattern, newValue, replaceCount);
             return text;
         }
 
@@ -380,6 +381,7 @@ namespace J2N.Text
         /// <param name="text">The target builder.</param>
         /// <param name="pattern">The regular expression pattern that identifies substrings to replace.</param>
         /// <param name="newValue">The replacement string. This value may include backreferences and escape sequences.</param>
+        /// <param name="replaceCount">The maximum number of matches to replace, or <c>0</c> to replace all matches.</param>
         /// <returns>A reference to this instance after the operation has completed.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="pattern"/> is <see langword="null"/>.</exception>
         /// <exception cref="ArgumentException"><paramref name="pattern"/> contains invalid regular expression syntax.</exception>
@@ -400,17 +402,17 @@ namespace J2N.Text
         /// constructs such as character classes, grouping, lookahead, and lookbehind to determine which portions
         /// match.
         /// </remarks>
-        /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, Regex, ReadOnlySpan{char})"/>
-        /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, string, ReadOnlySpan{char}, int, int)"/>
+        /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, Regex, ReadOnlySpan{char}, int)"/>
+        /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, string, ReadOnlySpan{char}, int, int, int)"/>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         [CodeGenerationGenerateForwarder]
-        public static TBuilder ReplaceAll<TBuilder>(this TBuilder text, string pattern, ReadOnlySpan<char> newValue)
+        public static TBuilder ReplaceAll<TBuilder>(this TBuilder text, string pattern, ReadOnlySpan<char> newValue, int replaceCount = 0)
             where TBuilder : MutableTextBuffer
         {
             if (text is null)
                 ThrowHelper.ThrowArgumentNullException(ExceptionArgument.text);
 
-            text.ReplaceAllInternal(pattern, newValue);
+            text.ReplaceAllInternal(pattern, newValue, replaceCount);
             return text;
         }
 
@@ -424,6 +426,7 @@ namespace J2N.Text
         /// <param name="newValue">The replacement string. This value may include backreferences and escape sequences.</param>
         /// <param name="startIndex">The zero-based starting position of the range in which to replace matches.</param>
         /// <param name="count">The number of characters in the range in which to replace matches.</param>
+        /// <param name="replaceCount">The maximum number of matches to replace, or <c>0</c> to replace all matches.</param>
         /// <returns>A reference to this instance after the operation has completed.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="pattern"/> is <see langword="null"/>.</exception>
         /// <exception cref="ArgumentOutOfRangeException">
@@ -455,17 +458,17 @@ namespace J2N.Text
         /// inspect characters outside the specified range.
         /// </remarks>
         /// <seealso cref="Regex"/>
-        /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, Regex, ReadOnlySpan{char})"/>
-        /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, string, ReadOnlySpan{char}, int, int)"/>
+        /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, Regex, ReadOnlySpan{char}, int)"/>
+        /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, string, ReadOnlySpan{char}, int, int, int)"/>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         [CodeGenerationGenerateForwarder]
-        public static TBuilder ReplaceAll<TBuilder>(this TBuilder text, Regex pattern, ReadOnlySpan<char> newValue, int startIndex, int count)
+        public static TBuilder ReplaceAll<TBuilder>(this TBuilder text, Regex pattern, ReadOnlySpan<char> newValue, int startIndex, int count, int replaceCount = 0)
             where TBuilder : MutableTextBuffer
         {
             if (text is null)
                 ThrowHelper.ThrowArgumentNullException(ExceptionArgument.text);
 
-            text.ReplaceAllInternal(pattern, newValue, startIndex, count);
+            text.ReplaceAllInternal(pattern, newValue, startIndex, count, replaceCount);
             return text;
         }
 
@@ -479,6 +482,7 @@ namespace J2N.Text
         /// <param name="newValue">The replacement string. This value may include backreferences and escape sequences.</param>
         /// <param name="startIndex">The zero-based starting position of the range in which to replace matches.</param>
         /// <param name="count">The number of characters in the range in which to replace matches.</param>
+        /// <param name="replaceCount">The maximum number of matches to replace, or <c>0</c> to replace all matches.</param>
         /// <returns>A reference to this instance after the operation has completed.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="pattern"/> is <see langword="null"/>.</exception>
         /// <exception cref="ArgumentException"><paramref name="pattern"/> contains invalid regular expression syntax.</exception>
@@ -510,17 +514,17 @@ namespace J2N.Text
         /// is still evaluated against the entire value, allowing lookahead and lookbehind expressions to
         /// inspect characters outside the specified range.
         /// </remarks>
-        /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, string, ReadOnlySpan{char})"/>
-        /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, Regex, ReadOnlySpan{char}, int, int)"/>
+        /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, string, ReadOnlySpan{char}, int)"/>
+        /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, Regex, ReadOnlySpan{char}, int, int, int)"/>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         [CodeGenerationGenerateForwarder]
-        public static TBuilder ReplaceAll<TBuilder>(this TBuilder text, string pattern, ReadOnlySpan<char> newValue, int startIndex, int count)
+        public static TBuilder ReplaceAll<TBuilder>(this TBuilder text, string pattern, ReadOnlySpan<char> newValue, int startIndex, int count, int replaceCount = 0)
             where TBuilder : MutableTextBuffer
         {
             if (text is null)
                 ThrowHelper.ThrowArgumentNullException(ExceptionArgument.text);
 
-            text.ReplaceAllInternal(pattern, newValue, startIndex, count);
+            text.ReplaceAllInternal(pattern, newValue, startIndex, count, replaceCount);
             return text;
         }
     }

@@ -1019,5 +1019,134 @@ namespace J2N.Text.Tests
 
             Assert.Equal("a#b#c", builder.ToString());
         }
+
+
+        public static IEnumerable<object[]> ReplaceAll_ReplaceCount_TestData()
+        {
+            // Zero means unlimited.
+            yield return new object[] { "a1b2c3", @"[0-9]", "x", 0, "axbxcx" };
+
+            // Replace only the first match.
+            yield return new object[] { "a1b2c3", @"[0-9]", "x", 1, "axb2c3" };
+
+            // Replace only the first two matches.
+            yield return new object[] { "a1b2c3", @"[0-9]", "x", 2, "axbxc3" };
+
+            // A count greater than the number of matches replaces all matches.
+            yield return new object[] { "a1b2c3", @"[0-9]", "x", 10, "axbxcx" };
+
+            // The limit also applies to zero-length matches.
+            yield return new object[] { "abc", @"(?=.)", "_", 1, "_abc" };
+            yield return new object[] { "abc", @"(?=.)", "_", 2, "_a_bc" };
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_ReplaceCount_TestData))]
+        public void ReplaceAll_String_ReplaceCount(string value, string pattern, string newValue, int replaceCount, string expected)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+
+            builder.ReplaceAll(pattern, newValue, replaceCount);
+
+            Assert.Equal(expected, builder.ToString());
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_ReplaceCount_TestData))]
+        public void ReplaceAll_Regex_ReplaceCount(string value, string pattern, string newValue, int replaceCount, string expected)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+            Regex regex = new Regex(pattern);
+
+            builder.ReplaceAll(regex, newValue, replaceCount);
+
+            Assert.Equal(expected, builder.ToString());
+        }
+
+        public static IEnumerable<object[]> ReplaceAll_Range_ReplaceCount_TestData()
+        {
+            // Zero means unlimited within the selected range.
+            yield return new object[] { "a1b2c3", @"[0-9]", "x", 1, 4, 0, "axbxc3" };
+
+            // Only the first eligible match is replaced.
+            yield return new object[] { "a1b2c3", @"[0-9]", "x", 1, 4, 1, "axb2c3" };
+
+            // Only the first eligible match is replaced, even though there are
+            // additional matches later in the selected range.
+            yield return new object[] { "ab12cd34ef", @"\d+", "#", 2, 6, 1, "ab#cd34ef" };
+
+            // A match crossing the left range boundary is excluded.
+            // The match at index 6 is still eligible.
+            yield return new object[] { "ab12cd34ef", @"\d+", "#", 3, 5, 1, "ab12cd#ef" };
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_Range_ReplaceCount_TestData))]
+        public void ReplaceAll_String_Int32_Int32_ReplaceCount(
+            string value, string pattern, string newValue,
+            int startIndex, int count, int replaceCount, string expected)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+
+            builder.ReplaceAll(pattern, newValue, startIndex, count, replaceCount);
+
+            Assert.Equal(expected, builder.ToString());
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_Range_ReplaceCount_TestData))]
+        public void ReplaceAll_Regex_Int32_Int32_ReplaceCount(
+            string value, string pattern, string newValue,
+            int startIndex, int count, int replaceCount, string expected)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+            Regex regex = new Regex(pattern);
+
+            builder.ReplaceAll(regex, newValue, startIndex, count, replaceCount);
+
+            Assert.Equal(expected, builder.ToString());
+        }
+
+
+        [Fact]
+        public void ReplaceAll_Regex_RightToLeft_ReplaceCount()
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory("a12b345c");
+            Regex regex = new Regex(@"\d+", RegexOptions.RightToLeft);
+
+            builder.ReplaceAll(regex, "#", 1);
+
+            Assert.Equal("a12b#c", builder.ToString());
+        }
+
+        [Fact]
+        public void ReplaceAll_Regex_RightToLeft_Range_ReplaceCount()
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory("a12b345c");
+            Regex regex = new Regex(@"\d+", RegexOptions.RightToLeft);
+
+            builder.ReplaceAll(regex, "#", 1, 7, 1);
+
+            Assert.Equal("a12b#c", builder.ToString());
+        }
+
+        [Fact]
+        public void ReplaceAll_String_NegativeReplaceCount()
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory("a1b2c3");
+
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => builder.ReplaceAll(@"[0-9]", "x", -1));
+        }
+
+        [Fact]
+        public void ReplaceAll_Regex_NegativeReplaceCount()
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory("a1b2c3");
+            Regex regex = new Regex(@"[0-9]");
+
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => builder.ReplaceAll(regex, "x", -1));
+        }
     }
 }
