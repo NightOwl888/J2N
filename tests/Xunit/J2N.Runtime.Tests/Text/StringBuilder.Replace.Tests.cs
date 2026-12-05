@@ -1337,5 +1337,46 @@ namespace J2N.Text.Tests
 
             Assert.Equal("abcdef", builder.ToString());
         }
+
+
+        [Fact]
+        public void ReplaceAll_Literal_SnapshotPreservesRangeAndAliasedNewValue()
+        {
+            MutableTextBuffer buffer = MutableTextBufferFactory("a XYZ P a------b S b");
+            ReadOnlySpan<char> newValue = buffer.AsSpan(2, 3);
+
+            buffer.ReplaceAll("a|------|b", newValue, 8, 8);
+
+            Assert.Equal("a XYZ P XYZXYZXYZ S b", buffer.ToString());
+        }
+
+        [Fact]
+        public void ReplaceAll_WithReplacements_SnapshotPreservesRange()
+        {
+            MutableTextBuffer buffer = MutableTextBufferFactory("P a------b S");
+
+            buffer.ReplaceAll(
+                @"(?<g>a)|(?<s>-{6})|(?<h>b)",
+                "${g}${h}XX",
+                2,
+                8);
+
+            Assert.Equal("P aXXXXbXX S", buffer.ToString());
+        }
+
+        [Fact]
+        public void ReplaceAll_WithReplacements_SnapshotPreservesAliasedNewValue()
+        {
+            MutableTextBuffer buffer = MutableTextBufferFactory("${g}${h}XX P a------b S");
+            ReadOnlySpan<char> newValue = buffer.AsSpan(0, 10);
+
+            buffer.ReplaceAll(
+                @"(?<g>a)|(?<s>-{6})|(?<h>b)",
+                newValue,
+                13,
+                8);
+
+            Assert.Equal("${g}${h}XX P aXXXXbXX S", buffer.ToString());
+        }
     }
 }
