@@ -1070,8 +1070,8 @@ namespace J2N.Text
 
             if (!canReplaceLeftToRight && !canReplaceRightToLeft)
             {
-                // Neither in-place direction is safe. Snapshot the original
-                // source, then write the result back into the existing buffer.
+                // Neither in-place direction is safe. Write the result into
+                // temporary storage, then copy it back to the existing buffer.
                 ReplaceMatchesWithSnapshot(ref replacements, delta, newValue, startIndex, count);
                 return;
             }
@@ -1094,86 +1094,40 @@ namespace J2N.Text
             int originalLength = m_Position;
             int finalLength = originalLength + delta;
 
-            char[]? snapshotBuffer = null;
-            char[]? replacementBuffer = null;
+            char[]? buffer = null;
 
             try
             {
-                Span<char> snapshot = originalLength <= CharStackBufferSize
-                    ? stackalloc char[originalLength]
-                    : (snapshotBuffer = LocalArrayPool.Instance.Rent(originalLength)).AsSpan(0, originalLength);
+                Span<char> temp = finalLength <= CharStackBufferSize
+                    ? stackalloc char[finalLength]
+                    : (buffer = LocalArrayPool.Instance.Rent(finalLength)).AsSpan(0, finalLength);
 
-                m_Chars.AsSpan(0, originalLength).CopyTo(snapshot);
-
-                scoped ReadOnlySpan<char> replacement = newValue;
-                scoped Span<char> replacementSnapshot = default;
-
-                if (newValue.Overlaps(m_Chars, out int offset))
-                {
-                    if (offset >= 0 &&
-                        offset <= originalLength &&
-                        newValue.Length <= originalLength - offset)
-                    {
-                        // The replacement is entirely inside the logical contents
-                        // that we have already snapshotted.
-                        replacement = snapshot.Slice(offset, newValue.Length);
-                    }
-                    else
-                    {
-                        // The replacement overlaps the array, but cannot be
-                        // represented as a slice of the logical source snapshot.
-                        replacementSnapshot = newValue.Length <= CharStackBufferSize
-                            ? stackalloc char[newValue.Length]
-                            : (replacementBuffer = LocalArrayPool.Instance.Rent(newValue.Length)).AsSpan(0, newValue.Length);
-
-                        newValue.CopyTo(replacementSnapshot);
-                        replacement = replacementSnapshot;
-                    }
-                }
+                // The left-to-right helper starts at startIndex, so preserve
+                // the prefix separately. The helper will write everything after it.
+                if (startIndex > 0)
+                    m_Chars.AsSpan(0, startIndex).CopyTo(temp);
 
                 ReplaceMatchesLeftToRight(
-                    snapshot,
                     m_Chars,
+                    temp,
                     ref replacements,
-                    replacement,
+                    newValue,
                     originalLength,
                     startIndex,
                     count);
+
+                // All reads from m_Chars and newValue have now completed.
+                // This is safe even when newValue aliases any part of m_Chars.
+                temp.CopyTo(m_Chars);
 
                 m_Position = finalLength;
             }
             finally
             {
-                if (replacementBuffer is not null)
-                    LocalArrayPool.Instance.Return(replacementBuffer);
-                if (snapshotBuffer is not null)
-                    LocalArrayPool.Instance.Return(snapshotBuffer);
+                if (buffer is not null)
+                    LocalArrayPool.Instance.Return(buffer);
             }
         }
-
-        //private void ReplaceMatches(ref ValueListBuilder<TextMatch> replacements, int delta, ReadOnlySpan<char> newValue, int startIndex, int count)
-        //{
-        //    Debug.Assert((uint)startIndex <= (uint)Length);
-        //    Debug.Assert(count >= 0);
-        //    Debug.Assert(startIndex <= Length - count);
-
-        //    bool replaceLeftToRight = delta < 0;
-
-        //    if ((uint)delta + (uint)m_Position <= (uint)m_Chars.Length)
-        //    {
-        //        if (newValue.Overlaps(m_Chars))
-        //        {
-        //            ReplaceMatchesOverlapping(ref replacements, delta, newValue, startIndex, count, replaceLeftToRight);
-        //            return;
-        //        }
-
-        //        ReplaceMatchesCore(ref replacements, delta, newValue, startIndex, count, replaceLeftToRight);
-        //    }
-        //    else
-        //    {
-        //        ReplaceMatchesWithExpansion(ref replacements, delta, newValue, startIndex, count);
-        //    }
-        //}
 
         private void ReplaceMatchesCore(scoped ref ValueListBuilder<TextMatch> replacements, int delta, scoped ReadOnlySpan<char> newValue, int startIndex, int count, bool replaceLeftToRight)
         {
@@ -1575,19 +1529,29 @@ namespace J2N.Text
                 else
                 {
                     // Neither direction is safe for in-place mutation.
-                    char[] newChars = allocator.Allocate(m_Chars.Length);
+                    // Write into temporary storage, then copy the result back.
+                    char[]? buffer = null;
 
-                    ReplaceMatchesWithReplacementsLeftToRight(
-                        m_Chars,
-                        newChars,
-                        m_Position,
-                        ref replacements,
-                        replacementBuffer);
+                    try
+                    {
+                        scoped Span<char> temp = finalLength <= CharStackBufferSize
+                            ? stackalloc char[finalLength]
+                            : (buffer = LocalArrayPool.Instance.Rent(finalLength)).AsSpan(0, finalLength);
 
-                    char[] oldChars = m_Chars;
-                    m_Chars = newChars;
+                        ReplaceMatchesWithReplacementsLeftToRight(
+                            m_Chars.AsSpan(0, m_Position),
+                            temp,
+                            m_Position,
+                            ref replacements,
+                            replacementBuffer);
 
-                    allocator.Return(oldChars);
+                        temp.CopyTo(m_Chars);
+                    }
+                    finally
+                    {
+                        if (buffer is not null)
+                            LocalArrayPool.Instance.Return(buffer);
+                    }
                 }
             }
             else
@@ -1623,11 +1587,11 @@ namespace J2N.Text
         }
 
         private static void ReplaceMatchesWithReplacementsLeftToRight(
-            char[] source,
-            char[] destination,
+            scoped ReadOnlySpan<char> source,
+            scoped Span<char> destination,
             int sourceLength,
             ref ValueListBuilder<TextMatchWithReplacement> replacements,
-            ReadOnlySpan<char> replacementBuffer)
+            scoped ReadOnlySpan<char> replacementBuffer)
         {
             int sourceIndex = 0;
             int destinationIndex = 0;
@@ -1639,8 +1603,8 @@ namespace J2N.Text
                 // Copy the unchanged text preceding this match.
                 int unchangedLength = match.Index - sourceIndex;
 
-                source.AsSpan(sourceIndex, unchangedLength).CopyTo(
-                    destination.AsSpan(destinationIndex, unchangedLength));
+                source.Slice(sourceIndex, unchangedLength).CopyTo(
+                    destination.Slice(destinationIndex, unchangedLength));
 
                 sourceIndex += unchangedLength;
                 destinationIndex += unchangedLength;
@@ -1650,7 +1614,7 @@ namespace J2N.Text
                     match.ReplacementIndex,
                     match.ReplacementLength);
 
-                replacement.CopyTo(destination.AsSpan(destinationIndex, replacement.Length));
+                replacement.CopyTo(destination.Slice(destinationIndex, replacement.Length));
 
                 sourceIndex += match.Length;
                 destinationIndex += replacement.Length;
@@ -1659,17 +1623,17 @@ namespace J2N.Text
             // Copy the remaining unchanged text, including the suffix.
             int remainingLength = sourceLength - sourceIndex;
 
-            source.AsSpan(sourceIndex, remainingLength).CopyTo(
-                destination.AsSpan(destinationIndex, remainingLength));
+            source.Slice(sourceIndex, remainingLength).CopyTo(
+                destination.Slice(destinationIndex, remainingLength));
         }
 
         private static void ReplaceMatchesWithReplacementsRightToLeft(
-            char[] source,
-            char[] destination,
+            scoped ReadOnlySpan<char> source,
+            scoped Span<char> destination,
             int sourceLength,
             int finalLength,
             ref ValueListBuilder<TextMatchWithReplacement> replacements,
-            ReadOnlySpan<char> replacementBuffer)
+            scoped ReadOnlySpan<char> replacementBuffer)
         {
             int sourceIndex = sourceLength;
             int destinationIndex = finalLength;
@@ -1685,8 +1649,8 @@ namespace J2N.Text
 
                 destinationIndex -= unchangedLength;
 
-                source.AsSpan(matchEnd, unchangedLength).CopyTo(
-                    destination.AsSpan(destinationIndex, unchangedLength));
+                source.Slice(matchEnd, unchangedLength).CopyTo(
+                    destination.Slice(destinationIndex, unchangedLength));
 
                 sourceIndex = match.Index;
 
@@ -1696,12 +1660,12 @@ namespace J2N.Text
                 replacementBuffer.Slice(
                     match.ReplacementIndex,
                     match.ReplacementLength).CopyTo(
-                        destination.AsSpan(destinationIndex, match.ReplacementLength));
+                        destination.Slice(destinationIndex, match.ReplacementLength));
             }
 
             // Copy the unchanged prefix preceding the first match.
-            source.AsSpan(0, sourceIndex).CopyTo(
-                destination.AsSpan(0, sourceIndex));
+            source.Slice(0, sourceIndex).CopyTo(
+                destination.Slice(0, sourceIndex));
         }
 
         private static void AppendReplacement(
