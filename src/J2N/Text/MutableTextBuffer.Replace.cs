@@ -111,7 +111,7 @@ namespace J2N.Text
             Debug.Assert(startIndex <= Length - count);
             Debug.Assert(!oldValue.IsEmpty);
 
-            var replacements = new ValueListBuilder<TextMatch>(stackalloc TextMatch[64]);
+            var replacements = new ValueListBuilder<int>(stackalloc int[32]);
 
             try
             {
@@ -129,7 +129,7 @@ namespace J2N.Text
                 if (delta != longDelta)
                     throw new OutOfMemoryException();
 
-                ReplaceMatches(ref replacements, delta, newValue, startIndex, count);
+                ReplaceMatches(ref replacements, delta, oldValue.Length, newValue, startIndex, count);
             }
             finally
             {
@@ -137,7 +137,7 @@ namespace J2N.Text
             }
         }
 
-        private static void FindMatches(ref ValueListBuilder<TextMatch> replacements, scoped ReadOnlySpan<char> source, scoped ReadOnlySpan<char> oldValue, int startIndex, int count)
+        private static void FindMatches(ref ValueListBuilder<int> replacements, scoped ReadOnlySpan<char> source, scoped ReadOnlySpan<char> oldValue, int startIndex, int count)
         {
             Debug.Assert((uint)startIndex <= (uint)source.Length);
             Debug.Assert(count >= 0);
@@ -155,12 +155,12 @@ namespace J2N.Text
                     break;
 
                 found += searchStart;
-                replacements.Append(new TextMatch(found, oldValue.Length));
+                replacements.Append(found);
                 searchStart = found + oldValue.Length;
             }
         }
 
-        private void ReplaceMatches(ref ValueListBuilder<TextMatch> replacements, int delta, ReadOnlySpan<char> newValue, int startIndex, int count)
+        private void ReplaceMatches(ref ValueListBuilder<int> replacements, int delta, int oldValueLength, ReadOnlySpan<char> newValue, int startIndex, int count)
         {
             Debug.Assert((uint)startIndex <= (uint)Length);
             Debug.Assert(count >= 0);
@@ -170,19 +170,19 @@ namespace J2N.Text
             {
                 if (newValue.Overlaps(m_Chars))
                 {
-                    ReplaceMatchesOverlapping(ref replacements, delta, newValue, startIndex, count);
+                    ReplaceMatchesOverlapping(ref replacements, delta, oldValueLength, newValue, startIndex, count);
                     return;
                 }
 
-                ReplaceMatchesCore(ref replacements, delta, newValue, startIndex, count);
+                ReplaceMatchesCore(ref replacements, delta, oldValueLength, newValue, startIndex, count);
             }
             else
             {
-                ReplaceMatchesWithExpansion(ref replacements, delta, newValue, startIndex, count);
+                ReplaceMatchesWithExpansion(ref replacements, delta, oldValueLength, newValue, startIndex, count);
             }
         }
 
-        private void ReplaceMatchesCore(scoped ref ValueListBuilder<TextMatch> replacements, int delta, scoped ReadOnlySpan<char> newValue, int startIndex, int count)
+        private void ReplaceMatchesCore(scoped ref ValueListBuilder<int> replacements, int delta, int oldValueLength, scoped ReadOnlySpan<char> newValue, int startIndex, int count)
         {
             Debug.Assert((uint)(m_Position + delta) <= (uint)m_Chars.Length);
 
@@ -191,18 +191,18 @@ namespace J2N.Text
 
             if (delta < 0)
             {
-                ReplaceMatchesLeftToRight(m_Chars, m_Chars, ref replacements, newValue, originalLength, startIndex, count);
+                ReplaceMatchesLeftToRight(m_Chars, m_Chars, ref replacements, oldValueLength, newValue, originalLength, startIndex, count);
             }
             else
             {
-                ReplaceMatchesRightToLeft(m_Chars, m_Chars, ref replacements, newValue, originalLength, finalLength, startIndex, count, delta);
+                ReplaceMatchesRightToLeft(m_Chars, m_Chars, ref replacements, oldValueLength, newValue, originalLength, finalLength, startIndex, count, delta);
             }
 
             m_Position = finalLength;
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private void ReplaceMatchesOverlapping(ref ValueListBuilder<TextMatch> replacements, int delta, ReadOnlySpan<char> newValue, int startIndex, int count)
+        private void ReplaceMatchesOverlapping(ref ValueListBuilder<int> replacements, int delta, int oldValueLength, ReadOnlySpan<char> newValue, int startIndex, int count)
         {
             char[]? buffer = null;
 
@@ -214,7 +214,7 @@ namespace J2N.Text
 
                 newValue.CopyTo(temp);
 
-                ReplaceMatchesCore(ref replacements, delta, temp, startIndex, count);
+                ReplaceMatchesCore(ref replacements, delta, oldValueLength, temp, startIndex, count);
             }
             finally
             {
@@ -223,7 +223,7 @@ namespace J2N.Text
             }
         }
 
-        private void ReplaceMatchesWithExpansion(ref ValueListBuilder<TextMatch> replacements, int delta, ReadOnlySpan<char> newValue, int startIndex, int count)
+        private void ReplaceMatchesWithExpansion(ref ValueListBuilder<int> replacements, int delta, int oldValueLength, ReadOnlySpan<char> newValue, int startIndex, int count)
         {
             Debug.Assert((uint)delta + (uint)m_Position > (uint)m_Chars.Length);
 
@@ -250,7 +250,7 @@ namespace J2N.Text
                     .CopyTo(destination);
             }
 
-            ReplaceMatchesLeftToRight(source, destination, ref replacements, newValue, originalLength, startIndex, count);
+            ReplaceMatchesLeftToRight(source, destination, ref replacements, oldValueLength, newValue, originalLength, startIndex, count);
 
             m_Chars = newArray;
             m_Position = finalLength;
@@ -258,7 +258,7 @@ namespace J2N.Text
         }
 
         private static void ReplaceMatchesLeftToRight(scoped ReadOnlySpan<char> source, scoped Span<char> destination,
-            scoped ref ValueListBuilder<TextMatch> replacements, scoped ReadOnlySpan<char> newValue,
+            scoped ref ValueListBuilder<int> replacements, int oldValueLength, scoped ReadOnlySpan<char> newValue,
             int originalLength, int startIndex, int count)
         {
             Debug.Assert(startIndex >= 0);
@@ -273,12 +273,12 @@ namespace J2N.Text
             //
             for (int i = 0; i < replacements.Length; i++)
             {
-                TextMatch match = replacements[i];
+                int match = replacements[i];
 
                 //
                 // Copy text before this match.
                 //
-                int copyLength = match.Index - sourceIndex;
+                int copyLength = match - sourceIndex;
 
                 if (copyLength > 0)
                 {
@@ -298,7 +298,7 @@ namespace J2N.Text
                 //
                 // Skip matched text.
                 //
-                sourceIndex += match.Length;
+                sourceIndex += oldValueLength;
             }
 
             //
@@ -327,7 +327,7 @@ namespace J2N.Text
         }
 
         private static void ReplaceMatchesRightToLeft(scoped ReadOnlySpan<char> source, scoped Span<char> destination,
-            scoped ref ValueListBuilder<TextMatch> replacements, scoped ReadOnlySpan<char> newValue,
+            scoped ref ValueListBuilder<int> replacements, int oldValueLength, scoped ReadOnlySpan<char> newValue,
             int originalLength, int finalLength, int startIndex, int count, int delta)
         {
             Debug.Assert(startIndex >= 0);
@@ -362,10 +362,10 @@ namespace J2N.Text
             //
             for (int i = replacements.Length - 1; i >= 0; i--)
             {
-                TextMatch match = replacements[i];
+                int match = replacements[i];
                 // Safe: every match satisfies
-                // match.Index + match.Length <= rangeEnd.
-                int sourceAfterMatch = match.Index + match.Length;
+                // match + oldValue.Length <= rangeEnd.
+                int sourceAfterMatch = match + oldValueLength;
 
                 //
                 // Copy text between this match and the next one (or the suffix).
@@ -395,7 +395,7 @@ namespace J2N.Text
                 //
                 // Continue processing the text preceding this match.
                 //
-                sourceEnd = match.Index;
+                sourceEnd = match;
             }
 
             //
@@ -1044,6 +1044,265 @@ namespace J2N.Text
                 throw new OutOfMemoryException();
 
             ReplaceMatches(ref replacements, delta, newValue, startIndex, count);
+        }
+
+        private void ReplaceMatches(ref ValueListBuilder<TextMatch> replacements, int delta, ReadOnlySpan<char> newValue, int startIndex, int count)
+        {
+            Debug.Assert((uint)startIndex <= (uint)Length);
+            Debug.Assert(count >= 0);
+            Debug.Assert(startIndex <= Length - count);
+
+            if ((uint)delta + (uint)m_Position <= (uint)m_Chars.Length)
+            {
+                if (newValue.Overlaps(m_Chars))
+                {
+                    ReplaceMatchesOverlapping(ref replacements, delta, newValue, startIndex, count);
+                    return;
+                }
+
+                ReplaceMatchesCore(ref replacements, delta, newValue, startIndex, count);
+            }
+            else
+            {
+                ReplaceMatchesWithExpansion(ref replacements, delta, newValue, startIndex, count);
+            }
+        }
+
+        private void ReplaceMatchesCore(scoped ref ValueListBuilder<TextMatch> replacements, int delta, scoped ReadOnlySpan<char> newValue, int startIndex, int count)
+        {
+            Debug.Assert((uint)(m_Position + delta) <= (uint)m_Chars.Length);
+
+            int originalLength = m_Position;
+            int finalLength = originalLength + delta;
+
+            if (delta < 0)
+            {
+                ReplaceMatchesLeftToRight(m_Chars, m_Chars, ref replacements, newValue, originalLength, startIndex, count);
+            }
+            else
+            {
+                ReplaceMatchesRightToLeft(m_Chars, m_Chars, ref replacements, newValue, originalLength, finalLength, startIndex, count, delta);
+            }
+
+            m_Position = finalLength;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void ReplaceMatchesOverlapping(ref ValueListBuilder<TextMatch> replacements, int delta, ReadOnlySpan<char> newValue, int startIndex, int count)
+        {
+            char[]? buffer = null;
+
+            try
+            {
+                Span<char> temp = newValue.Length <= CharStackBufferSize
+                    ? stackalloc char[newValue.Length]
+                    : (buffer = LocalArrayPool.Instance.Rent(newValue.Length)).AsSpan(0, newValue.Length);
+
+                newValue.CopyTo(temp);
+
+                ReplaceMatchesCore(ref replacements, delta, temp, startIndex, count);
+            }
+            finally
+            {
+                if (buffer is not null)
+                    LocalArrayPool.Instance.Return(buffer);
+            }
+        }
+
+        private void ReplaceMatchesWithExpansion(ref ValueListBuilder<TextMatch> replacements, int delta, ReadOnlySpan<char> newValue, int startIndex, int count)
+        {
+            Debug.Assert((uint)delta + (uint)m_Position > (uint)m_Chars.Length);
+
+            int originalLength = m_Position;
+            int finalLength = originalLength + delta;
+
+            if ((uint)finalLength > (uint)m_MaxCapacity)
+            {
+                ThrowHelper.ThrowArgumentOutOfRangeException(ExceptionArgument.requiredLength, ExceptionResource.ArgumentOutOfRange_SmallCapacity);
+            }
+
+            char[] oldArray = m_Chars;
+            char[] newArray = allocator.Allocate(CalculateNewArrayLength(delta));
+
+            ReadOnlySpan<char> source = oldArray;
+            Span<char> destination = newArray;
+
+            //
+            // Copy prefix before replacement range.
+            //
+            if (startIndex > 0)
+            {
+                source.Slice(0, startIndex)
+                    .CopyTo(destination);
+            }
+
+            ReplaceMatchesLeftToRight(source, destination, ref replacements, newValue, originalLength, startIndex, count);
+
+            m_Chars = newArray;
+            m_Position = finalLength;
+            allocator.Return(oldArray);
+        }
+
+        private static void ReplaceMatchesLeftToRight(scoped ReadOnlySpan<char> source, scoped Span<char> destination,
+            scoped ref ValueListBuilder<TextMatch> replacements, scoped ReadOnlySpan<char> newValue,
+            int originalLength, int startIndex, int count)
+        {
+            Debug.Assert(startIndex >= 0);
+            Debug.Assert(count >= 0);
+            Debug.Assert((uint)startIndex + (uint)count <= (uint)originalLength);
+
+            int sourceIndex = startIndex;
+            int destinationIndex = startIndex;
+
+            //
+            // Replay replacements from left to right.
+            //
+            for (int i = 0; i < replacements.Length; i++)
+            {
+                TextMatch match = replacements[i];
+
+                //
+                // Copy text before this match.
+                //
+                int copyLength = match.Index - sourceIndex;
+
+                if (copyLength > 0)
+                {
+                    source.Slice(sourceIndex, copyLength)
+                          .CopyTo(destination.Slice(destinationIndex));
+
+                    sourceIndex += copyLength;
+                    destinationIndex += copyLength;
+                }
+
+                //
+                // Write replacement.
+                //
+                newValue.CopyTo(destination.Slice(destinationIndex));
+                destinationIndex += newValue.Length;
+
+                //
+                // Skip matched text.
+                //
+                sourceIndex += match.Length;
+            }
+
+            //
+            // Copy the remaining text in the replacement range.
+            //
+            int rangeEnd = startIndex + count;
+
+            if (sourceIndex < rangeEnd)
+            {
+                int remaining = rangeEnd - sourceIndex;
+
+                source.Slice(sourceIndex, remaining)
+                      .CopyTo(destination.Slice(destinationIndex));
+
+                destinationIndex += remaining;
+            }
+
+            //
+            // Copy suffix.
+            //
+            if (rangeEnd < originalLength)
+            {
+                source.Slice(rangeEnd, originalLength - rangeEnd)
+                      .CopyTo(destination.Slice(destinationIndex));
+            }
+        }
+
+        private static void ReplaceMatchesRightToLeft(scoped ReadOnlySpan<char> source, scoped Span<char> destination,
+            scoped ref ValueListBuilder<TextMatch> replacements, scoped ReadOnlySpan<char> newValue,
+            int originalLength, int finalLength, int startIndex, int count, int delta)
+        {
+            Debug.Assert(startIndex >= 0);
+            Debug.Assert(count >= 0);
+            Debug.Assert((uint)startIndex + (uint)count <= (uint)originalLength);
+
+            // Safe: validated by argument checking.
+            int rangeEnd = startIndex + count;
+
+            int sourceEnd = originalLength;
+            int destinationEnd = finalLength;
+
+            //
+            // Copy suffix.
+            //
+            int suffixLength = originalLength - rangeEnd;
+
+            if (suffixLength > 0 && delta != 0)
+            {
+                sourceEnd -= suffixLength;
+                destinationEnd -= suffixLength;
+
+                if (sourceEnd != destinationEnd)
+                {
+                    source.Slice(sourceEnd, suffixLength)
+                          .CopyTo(destination.Slice(destinationEnd));
+                }
+            }
+
+            //
+            // Replay replacements from right to left.
+            //
+            for (int i = replacements.Length - 1; i >= 0; i--)
+            {
+                TextMatch match = replacements[i];
+                // Safe: every match satisfies
+                // match.Index + match.Length <= rangeEnd.
+                int sourceAfterMatch = match.Index + match.Length;
+
+                //
+                // Copy text between this match and the next one (or the suffix).
+                //
+                int betweenLength = sourceEnd - sourceAfterMatch;
+
+                if (betweenLength > 0)
+                {
+                    int destinationAfterCopy = destinationEnd - betweenLength;
+
+                    if (delta != 0)
+                    {
+                        source.Slice(sourceAfterMatch, betweenLength)
+                              .CopyTo(destination.Slice(destinationAfterCopy));
+                    }
+
+                    destinationEnd = destinationAfterCopy;
+                }
+
+                //
+                // Write replacement.
+                //
+                destinationEnd -= newValue.Length;
+
+                newValue.CopyTo(destination.Slice(destinationEnd));
+
+                //
+                // Continue processing the text preceding this match.
+                //
+                sourceEnd = match.Index;
+            }
+
+            //
+            // Copy prefix.
+            //
+            int prefixLength = sourceEnd - startIndex;
+
+            if (prefixLength > 0)
+            {
+                int destinationPrefix = destinationEnd - prefixLength;
+
+                if (delta != 0)
+                {
+                    source.Slice(startIndex, prefixLength)
+                          .CopyTo(destination.Slice(destinationPrefix));
+                }
+
+                destinationEnd = destinationPrefix;
+            }
+
+            Debug.Assert(destinationEnd == startIndex);
         }
 
         private void ReplaceAllWithReplacements(Regex pattern, ReadOnlySpan<char> newValue, int startIndex, int count, int replaceCount)
