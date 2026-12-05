@@ -1030,65 +1030,172 @@ namespace J2N.Text
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void ReplaceMatches(ref ValueListBuilder<TextMatch> replacements, ReadOnlySpan<char> newValue, int startIndex, int count)
         {
-            long longDelta = 0;
+            long prefixDelta = 0;
+            bool canReplaceLeftToRight = true;
+            bool canReplaceRightToLeft = true;
 
             for (int i = 0; i < replacements.Length; i++)
             {
                 TextMatch match = replacements[i];
-                longDelta += (long)newValue.Length - match.Length;
+
+                // Right-to-left replacement requires the cumulative delta
+                // preceding each match to be nonnegative.
+                if (prefixDelta < 0)
+                    canReplaceRightToLeft = false;
+
+                prefixDelta += (long)newValue.Length - match.Length;
+
+                // Left-to-right replacement requires the cumulative delta
+                // through each match to be nonpositive.
+                if (prefixDelta > 0)
+                    canReplaceLeftToRight = false;
             }
 
-            int delta = (int)longDelta;
+            // Also check the final cumulative delta for right-to-left safety.
+            if (prefixDelta < 0)
+                canReplaceRightToLeft = false;
 
-            if (delta != longDelta)
+            int delta = (int)prefixDelta;
+
+            if (delta != prefixDelta)
                 throw new OutOfMemoryException();
 
-            ReplaceMatches(ref replacements, delta, newValue, startIndex, count);
+            if ((uint)delta + (uint)m_Position > (uint)m_Chars.Length)
+            {
+                // Expansion writes into a different array, so newValue can
+                // continue to refer to the existing buffer safely.
+                ReplaceMatchesWithExpansion(ref replacements, delta, newValue, startIndex, count);
+                return;
+            }
+
+            if (!canReplaceLeftToRight && !canReplaceRightToLeft)
+            {
+                // Neither in-place direction is safe. Snapshot the original
+                // source, then write the result back into the existing buffer.
+                ReplaceMatchesWithSnapshot(ref replacements, delta, newValue, startIndex, count);
+                return;
+            }
+
+            // If both directions are safe, prefer right-to-left. This preserves
+            // the existing behavior for the zero-delta case.
+            bool replaceLeftToRight = canReplaceLeftToRight && !canReplaceRightToLeft;
+
+            if (newValue.Overlaps(m_Chars))
+            {
+                ReplaceMatchesOverlapping(ref replacements, delta, newValue, startIndex, count, replaceLeftToRight);
+                return;
+            }
+
+            ReplaceMatchesCore(ref replacements, delta, newValue, startIndex, count, replaceLeftToRight);
         }
 
-        private void ReplaceMatches(ref ValueListBuilder<TextMatch> replacements, int delta, ReadOnlySpan<char> newValue, int startIndex, int count)
+        private void ReplaceMatchesWithSnapshot(ref ValueListBuilder<TextMatch> replacements, int delta, ReadOnlySpan<char> newValue, int startIndex, int count)
         {
-            Debug.Assert((uint)startIndex <= (uint)Length);
-            Debug.Assert(count >= 0);
-            Debug.Assert(startIndex <= Length - count);
+            int originalLength = m_Position;
+            int finalLength = originalLength + delta;
 
-            if ((uint)delta + (uint)m_Position <= (uint)m_Chars.Length)
+            char[]? snapshotBuffer = null;
+            char[]? replacementBuffer = null;
+
+            try
             {
-                if (newValue.Overlaps(m_Chars))
+                Span<char> snapshot = originalLength <= CharStackBufferSize
+                    ? stackalloc char[originalLength]
+                    : (snapshotBuffer = LocalArrayPool.Instance.Rent(originalLength)).AsSpan(0, originalLength);
+
+                m_Chars.AsSpan(0, originalLength).CopyTo(snapshot);
+
+                scoped ReadOnlySpan<char> replacement = newValue;
+                scoped Span<char> replacementSnapshot = default;
+
+                if (newValue.Overlaps(m_Chars, out int offset))
                 {
-                    ReplaceMatchesOverlapping(ref replacements, delta, newValue, startIndex, count);
-                    return;
+                    if (offset >= 0 &&
+                        offset <= originalLength &&
+                        newValue.Length <= originalLength - offset)
+                    {
+                        // The replacement is entirely inside the logical contents
+                        // that we have already snapshotted.
+                        replacement = snapshot.Slice(offset, newValue.Length);
+                    }
+                    else
+                    {
+                        // The replacement overlaps the array, but cannot be
+                        // represented as a slice of the logical source snapshot.
+                        replacementSnapshot = newValue.Length <= CharStackBufferSize
+                            ? stackalloc char[newValue.Length]
+                            : (replacementBuffer = LocalArrayPool.Instance.Rent(newValue.Length)).AsSpan(0, newValue.Length);
+
+                        newValue.CopyTo(replacementSnapshot);
+                        replacement = replacementSnapshot;
+                    }
                 }
 
-                ReplaceMatchesCore(ref replacements, delta, newValue, startIndex, count);
+                ReplaceMatchesLeftToRight(
+                    snapshot,
+                    m_Chars,
+                    ref replacements,
+                    replacement,
+                    originalLength,
+                    startIndex,
+                    count);
+
+                m_Position = finalLength;
             }
-            else
+            finally
             {
-                ReplaceMatchesWithExpansion(ref replacements, delta, newValue, startIndex, count);
+                if (replacementBuffer is not null)
+                    LocalArrayPool.Instance.Return(replacementBuffer);
+                if (snapshotBuffer is not null)
+                    LocalArrayPool.Instance.Return(snapshotBuffer);
             }
         }
 
-        private void ReplaceMatchesCore(scoped ref ValueListBuilder<TextMatch> replacements, int delta, scoped ReadOnlySpan<char> newValue, int startIndex, int count)
+        //private void ReplaceMatches(ref ValueListBuilder<TextMatch> replacements, int delta, ReadOnlySpan<char> newValue, int startIndex, int count)
+        //{
+        //    Debug.Assert((uint)startIndex <= (uint)Length);
+        //    Debug.Assert(count >= 0);
+        //    Debug.Assert(startIndex <= Length - count);
+
+        //    bool replaceLeftToRight = delta < 0;
+
+        //    if ((uint)delta + (uint)m_Position <= (uint)m_Chars.Length)
+        //    {
+        //        if (newValue.Overlaps(m_Chars))
+        //        {
+        //            ReplaceMatchesOverlapping(ref replacements, delta, newValue, startIndex, count, replaceLeftToRight);
+        //            return;
+        //        }
+
+        //        ReplaceMatchesCore(ref replacements, delta, newValue, startIndex, count, replaceLeftToRight);
+        //    }
+        //    else
+        //    {
+        //        ReplaceMatchesWithExpansion(ref replacements, delta, newValue, startIndex, count);
+        //    }
+        //}
+
+        private void ReplaceMatchesCore(scoped ref ValueListBuilder<TextMatch> replacements, int delta, scoped ReadOnlySpan<char> newValue, int startIndex, int count, bool replaceLeftToRight)
         {
             Debug.Assert((uint)(m_Position + delta) <= (uint)m_Chars.Length);
 
             int originalLength = m_Position;
             int finalLength = originalLength + delta;
 
-            if (delta < 0)
+            if (replaceLeftToRight)
             {
                 ReplaceMatchesLeftToRight(m_Chars, m_Chars, ref replacements, newValue, originalLength, startIndex, count);
             }
             else
             {
-                ReplaceMatchesRightToLeft(m_Chars, m_Chars, ref replacements, newValue, originalLength, finalLength, startIndex, count, delta);
+                ReplaceMatchesRightToLeft(m_Chars, m_Chars, ref replacements, newValue, originalLength, finalLength, startIndex, count);
             }
 
             m_Position = finalLength;
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private void ReplaceMatchesOverlapping(ref ValueListBuilder<TextMatch> replacements, int delta, ReadOnlySpan<char> newValue, int startIndex, int count)
+        private void ReplaceMatchesOverlapping(ref ValueListBuilder<TextMatch> replacements, int delta, ReadOnlySpan<char> newValue, int startIndex, int count, bool replaceLeftToRight)
         {
             char[]? buffer = null;
 
@@ -1100,7 +1207,7 @@ namespace J2N.Text
 
                 newValue.CopyTo(temp);
 
-                ReplaceMatchesCore(ref replacements, delta, temp, startIndex, count);
+                ReplaceMatchesCore(ref replacements, delta, temp, startIndex, count, replaceLeftToRight);
             }
             finally
             {
@@ -1214,24 +1321,21 @@ namespace J2N.Text
 
         private static void ReplaceMatchesRightToLeft(scoped ReadOnlySpan<char> source, scoped Span<char> destination,
             scoped ref ValueListBuilder<TextMatch> replacements, scoped ReadOnlySpan<char> newValue,
-            int originalLength, int finalLength, int startIndex, int count, int delta)
+            int originalLength, int finalLength, int startIndex, int count)
         {
             Debug.Assert(startIndex >= 0);
             Debug.Assert(count >= 0);
             Debug.Assert((uint)startIndex + (uint)count <= (uint)originalLength);
 
-            // Safe: validated by argument checking.
             int rangeEnd = startIndex + count;
 
             int sourceEnd = originalLength;
             int destinationEnd = finalLength;
 
-            //
             // Copy suffix.
-            //
             int suffixLength = originalLength - rangeEnd;
 
-            if (suffixLength > 0 && delta != 0)
+            if (suffixLength > 0)
             {
                 sourceEnd -= suffixLength;
                 destinationEnd -= suffixLength;
@@ -1243,26 +1347,21 @@ namespace J2N.Text
                 }
             }
 
-            //
             // Replay replacements from right to left.
-            //
             for (int i = replacements.Length - 1; i >= 0; i--)
             {
                 TextMatch match = replacements[i];
-                // Safe: every match satisfies
-                // match.Index + match.Length <= rangeEnd.
+
                 int sourceAfterMatch = match.Index + match.Length;
 
-                //
                 // Copy text between this match and the next one (or the suffix).
-                //
                 int betweenLength = sourceEnd - sourceAfterMatch;
 
                 if (betweenLength > 0)
                 {
                     int destinationAfterCopy = destinationEnd - betweenLength;
 
-                    if (delta != 0)
+                    if (sourceAfterMatch != destinationAfterCopy)
                     {
                         source.Slice(sourceAfterMatch, betweenLength)
                               .CopyTo(destination.Slice(destinationAfterCopy));
@@ -1271,29 +1370,22 @@ namespace J2N.Text
                     destinationEnd = destinationAfterCopy;
                 }
 
-                //
                 // Write replacement.
-                //
                 destinationEnd -= newValue.Length;
 
                 newValue.CopyTo(destination.Slice(destinationEnd));
 
-                //
-                // Continue processing the text preceding this match.
-                //
                 sourceEnd = match.Index;
             }
 
-            //
             // Copy prefix.
-            //
             int prefixLength = sourceEnd - startIndex;
 
             if (prefixLength > 0)
             {
                 int destinationPrefix = destinationEnd - prefixLength;
 
-                if (delta != 0)
+                if (destinationPrefix != startIndex)
                 {
                     source.Slice(startIndex, prefixLength)
                           .CopyTo(destination.Slice(destinationPrefix));
