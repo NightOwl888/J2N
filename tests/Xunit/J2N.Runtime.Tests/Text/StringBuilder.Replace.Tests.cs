@@ -934,6 +934,106 @@ namespace J2N.Text.Tests
 
             // Zero-length match.
             yield return new object[] { "abc", @"(?=b)", "_", "a_bc" };
+
+
+            // CAPTURING GROUPS
+
+            // Literal replacement text.
+            yield return new object[] { "abc123def", @"\d+", "number", "abcnumberdef" };
+
+            // Group zero is the entire match.
+            yield return new object[] { "abc123def", @"(\d+)", "[$0]", "abc[123]def" };
+
+            // Numbered capture groups.
+            yield return new object[] { "John Smith", @"(\w+) (\w+)", "$2, $1", "Smith, John" };
+
+            // Named capture groups.
+            yield return new object[] { "John Smith", @"(?<first>\w+) (?<last>\w+)", "${last}, ${first}", "Smith, John" };
+
+            // Single-digit group references.
+            yield return new object[] { "ab12cd", @"([a-z]+)(\d+)", "$1-$2", "ab-12cd" };
+
+            // Greedy numeric parsing must fall back to the longest valid group number.
+            yield return new object[] { "abc", @"(a)(b)(c)", "$12", "a2" };
+
+            // A numeric reference can consume multiple digits when that group exists.
+            yield return new object[] { "abcdefghij", @"(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)", "$10$1", "ja" };
+
+            // Escaped dollar sign with no capturing group.
+            yield return new object[] { "abc123", @"\d+", @"\$1", "abc$1" };
+
+            // Escaped backslash.
+            yield return new object[] { "abc123", @"\d+", @"\\", @"abc\" };
+
+            // Escaped dollar followed by a digit must remain literal, even when a matching group exists.
+            yield return new object[] { "abc123", @"(\d+)", @"\$1", "abc$1" };
+
+            // Escaped dollar followed by a group reference.
+            yield return new object[] { "abc123", @"(\d+)", @"\$$1", "abc$123" };
+
+            // Unmatched optional capture groups expand to empty text.
+            yield return new object[] { "abc", @"(a)(b)?(c)", "$1$2$3", "abc" };
+
+            // Repeated matches with captures.
+            yield return new object[] { "a1b22c333", @"(\d+)", "[$1]", "a[1]b[22]c[333]" };
+
+            // Empty capture groups.
+            yield return new object[] { "ac", @"(a)(b*)(c)", "$1<$2>$3", "a<>c" };
+
+            // Zero-length matches with group zero.
+            yield return new object[] { "abc", @"(?=(b))", "[$0:$1]", "a[:b]bc" };
+
+            // MUTATION DIRECTION AND BUFFER SIZE CHANGES
+
+            // Every replacement shrinks the buffer.
+            yield return new object[] { "a111b222c333", @"(\d+)", "x", "axbxcx" };
+
+            // Every replacement expands the buffer.
+            yield return new object[] { "a1b2c3", @"(\d)", "LONG", "aLONGbLONGcLONG" };
+
+            // Mixed deltas; left-to-right mutation is safe.
+            yield return new object[] { "a111b2c333", @"(\d+)", "$1", "a111b2c333" };
+
+            // An early expansion followed by a larger contraction.
+            yield return new object[] { "a1b222222c", @"(\d+)", "LONG", "aLONGbLONGc" };
+
+            // An early contraction followed by a larger expansion.
+            yield return new object[] { "a222222b1c", @"(\d+)", "LONG", "aLONGbLONGc" };
+
+            // Alternating expansion and contraction.
+            yield return new object[] { "a1b222222c3d4444444", @"(\d+)", "LONG", "aLONGbLONGcLONGdLONG" };
+
+            // Zero-length matches insert text without consuming source characters.
+            yield return new object[] { "abc", @"(?=.)", "_", "_a_b_c" };
+
+            // Zero-length matches at the end of the input.
+            yield return new object[] { "abc", @"$", "_", "abc_" };
+
+            // EDGE CASES
+
+            // Empty input.
+            yield return new object[] { "", @"\d+", "#", "" };
+
+            // No matches.
+            yield return new object[] { "abcdef", @"\d+", "#", "abcdef" };
+
+            // Empty replacement removes every match.
+            yield return new object[] { "a1b22c333", @"\d+", "", "abc" };
+
+            // Entire input is replaced.
+            yield return new object[] { "abc", ".+", "X", "X" };
+
+            // Entire input is removed.
+            yield return new object[] { "abc", ".+", "", "" };
+
+            // A greedy match followed by a zero-length match at the end.
+            yield return new object[] { "abc", ".*", "X", "XX" };
+
+            // A greedy match followed by a zero-length match at the end, both removed.
+            yield return new object[] { "abc", ".*", "", "" };
+
+            // Empty pattern matches at every position.
+            yield return new object[] { "abc", "", "_", "_a_b_c_" };
         }
 
         public static IEnumerable<object[]> ReplaceAll_Range_TestData()
@@ -950,6 +1050,33 @@ namespace J2N.Text.Tests
 
             // No match in the selected range.
             yield return new object[] { "abc123", @"\d+", "#", 0, 3, "abc123" };
+
+
+            // Replacement matching.
+
+            // Capture references within the selected range.
+            yield return new object[] { "a12b34c", @"(\d+)", "[$1]", 1, 5, "a[12]b[34]c" };
+
+            // A match crossing the left boundary is excluded.
+            yield return new object[] { "ab12cd34ef", @"(\d+)", "[$1]", 3, 5, "ab12cd[34]ef" };
+
+            // A match crossing the right boundary is excluded.
+            yield return new object[] { "ab12cd34ef", @"(\d+)", "[$1]", 2, 3, "ab[12]cd34ef" };
+
+            // Lookbehind can capture text outside the selected range.
+            yield return new object[] { "foobarbaz", @"(?<=(foo))(bar)(?=baz)", "$1-$2", 3, 3, "foofoo-barbaz" };
+
+            // Lookahead can capture text outside the selected range without consuming it.
+            yield return new object[] { "foobarbaz", @"(bar)(?=(baz))", "$1-$2", 3, 3, "foobar-bazbaz" };
+
+            // A zero-length match at the range start is eligible.
+            yield return new object[] { "abc", @"(?=(b))", "[$1]", 1, 1, "a[b]bc" };
+
+            // A zero-length match at the range end is eligible.
+            yield return new object[] { "abc", @"(?=(b))", "[$1]", 0, 2, "a[b]bc" };
+
+            // No match in the selected range.
+            yield return new object[] { "abc123def", @"(\d+)", "[$1]", 0, 3, "abc123def" };
         }
 
         [Theory]
@@ -1038,6 +1165,17 @@ namespace J2N.Text.Tests
             // The limit also applies to zero-length matches.
             yield return new object[] { "abc", @"(?=.)", "_", 1, "_abc" };
             yield return new object[] { "abc", @"(?=.)", "_", 2, "_a_bc" };
+
+
+            // Replacement matching.
+
+            yield return new object[] { "a1b22c333", @"(\d+)", "[$1]", 0, "a[1]b[22]c[333]" };
+            yield return new object[] { "a1b22c333", @"(\d+)", "[$1]", 1, "a[1]b22c333" };
+            yield return new object[] { "a1b22c333", @"(\d+)", "[$1]", 2, "a[1]b[22]c333" };
+
+            // Zero-length matches count toward the replacement limit.
+            yield return new object[] { "abc", @"(?=(.))", "[$1]", 1, "[a]abc" };
+            yield return new object[] { "abc", @"(?=(.))", "[$1]", 2, "[a]a[b]bc" };
         }
 
         [Theory]
@@ -1078,6 +1216,12 @@ namespace J2N.Text.Tests
             // A match crossing the left range boundary is excluded.
             // The match at index 6 is still eligible.
             yield return new object[] { "ab12cd34ef", @"\d+", "#", 3, 5, 1, "ab12cd#ef" };
+
+
+            // Replacement matching.
+
+            // Only the first two eligible matches in the selected range.
+            yield return new object[] { "a1b22c333", @"(\d+)", "[$1]", 1, 6, 1, "a[1]b22c333" };
         }
 
         [Theory]
@@ -1147,6 +1291,51 @@ namespace J2N.Text.Tests
 
             Assert.Throws<ArgumentOutOfRangeException>(
                 () => builder.ReplaceAll(regex, "x", -1));
+        }
+
+
+
+        [Fact]
+        public void ReplaceAll_Regex_RightToLeft_ReplacementParsing()
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory("a12b345c");
+            Regex regex = new Regex(@"(\d+)", RegexOptions.RightToLeft);
+
+            builder.ReplaceAll(regex, "[$1]");
+
+            Assert.Equal("a[12]b[345]c", builder.ToString());
+        }
+
+        [Fact]
+        public void ReplaceAll_Regex_RightToLeft_ReplacementParsing_ReplaceCount()
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory("a12b345c");
+            Regex regex = new Regex(@"(\d+)", RegexOptions.RightToLeft);
+
+            builder.ReplaceAll(regex, "[$1]", 1);
+
+            Assert.Equal("a12b[345]c", builder.ToString());
+        }
+
+        [Fact]
+        public void ReplaceAll_Regex_RightToLeft_Range_ReplacementParsing_ReplaceCount()
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory("a12b345c");
+            Regex regex = new Regex(@"(\d+)", RegexOptions.RightToLeft);
+
+            builder.ReplaceAll(regex, "[$1]", 1, 7, 1);
+
+            Assert.Equal("a12b[345]c", builder.ToString());
+        }
+
+        [Fact]
+        public void ReplaceAll_String_InvalidReplacement_NoMatches()
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory("abcdef");
+
+            builder.ReplaceAll(@"\d+", "$");
+
+            Assert.Equal("abcdef", builder.ToString());
         }
     }
 }

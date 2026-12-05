@@ -847,7 +847,7 @@ namespace J2N.Text
         {
             if (RequiresReplacementParsing(newValue))
             {
-                ReplaceAllWithReplacements(pattern, newValue, startIndex, count);
+                ReplaceAllWithReplacements(pattern, newValue, startIndex, count, replaceCount);
                 return;
             }
 
@@ -872,7 +872,7 @@ namespace J2N.Text
         {
             if (RequiresReplacementParsing(newValue))
             {
-                ReplaceAllWithReplacements(new Regex(pattern), newValue, startIndex, count);
+                ReplaceAllWithReplacements(pattern, newValue, startIndex, count, replaceCount);
                 return;
             }
 
@@ -912,12 +912,6 @@ namespace J2N.Text
             return replaceCount == 0 || replacements.Length < replaceCount;
         }
 
-        private void ReplaceAllWithReplacements(Regex pattern, ReadOnlySpan<char> newValue, int startIndex, int count)
-        {
-            throw new NotImplementedException(
-                "Regex replacement strings containing escape or capture syntax are not yet supported.");
-        }
-
         private static void FindMatches(ref ValueListBuilder<TextMatch> replacements, Regex pattern, scoped ReadOnlySpan<char> source, int startIndex, int count, int replaceCount)
         {
             int rangeEnd = startIndex + count;
@@ -954,13 +948,9 @@ namespace J2N.Text
 
             if (pattern.RightToLeft)
             {
-                int matchCount = stringMatches.Count;
-
                 // Select matches in the order they were discovered (right to left).
-                for (int i = 0; i < matchCount; i++)
+                foreach (Match match in stringMatches)
                 {
-                    Match match = stringMatches[i];
-
                     if (!AppendMatch(
                         ref replacements,
                         match.Index,
@@ -1056,6 +1046,625 @@ namespace J2N.Text
             ReplaceMatches(ref replacements, delta, newValue, startIndex, count);
         }
 
+        private void ReplaceAllWithReplacements(Regex pattern, ReadOnlySpan<char> newValue, int startIndex, int count, int replaceCount)
+        {
+            string input = m_Chars.AsSpan(0, m_Position).ToString();
+            ReadOnlySpan<char> source = input.AsSpan();
+
+            RegexGroupMetadata groupMetadata = RegexGroupMetadata.Create(pattern);
+            MatchCollection matches = pattern.Matches(input);
+
+            var replacements = new ValueListBuilder<TextMatchWithReplacement>(stackalloc TextMatchWithReplacement[32]);
+            var replacementBuilder = new ValueStringBuilder(stackalloc char[256]);
+
+            try
+            {
+                int rangeEnd = startIndex + count;
+
+                foreach (Match match in matches)
+                {
+                    if (!AppendMatchWithReplacement(
+                        ref replacements,
+                        ref replacementBuilder,
+                        newValue,
+                        source,
+                        match,
+                        groupMetadata,
+                        startIndex,
+                        rangeEnd,
+                        replaceCount))
+                    {
+                        break;
+                    }
+                }
+
+                if (replacements.Length == 0)
+                    return;
+
+                // MatchCollection enumerates right-to-left for a RightToLeft regex.
+                // Restore ascending source-index order without moving replacement text.
+                if (pattern.RightToLeft)
+                    replacements.Reverse();
+
+                ReplaceMatchesWithReplacements(
+                    ref replacements,
+                    replacementBuilder.AsSpan(),
+                    startIndex,
+                    count);
+            }
+            finally
+            {
+                replacementBuilder.Dispose();
+                replacements.Dispose();
+            }
+        }
+
+        private void ReplaceAllWithReplacements(string pattern, ReadOnlySpan<char> newValue, int startIndex, int count, int replaceCount)
+        {
+            string input = m_Chars.AsSpan(0, m_Position).ToString();
+            ReadOnlySpan<char> source = input.AsSpan();
+
+            // The static Regex API does not expose group metadata. Parse the pattern
+            // instead of constructing a Regex instance just to obtain that metadata.
+            RegexGroupMetadata groupMetadata = RegexGroupMetadata.Parse(pattern);
+
+            MatchCollection matches = Regex.Matches(input, pattern);
+
+            var replacements = new ValueListBuilder<TextMatchWithReplacement>(stackalloc TextMatchWithReplacement[32]);
+            var replacementBuilder = new ValueStringBuilder(stackalloc char[256]);
+
+            try
+            {
+                int rangeEnd = startIndex + count;
+
+                foreach (Match match in matches)
+                {
+                    if (!AppendMatchWithReplacement(
+                        ref replacements,
+                        ref replacementBuilder,
+                        newValue,
+                        source,
+                        match,
+                        groupMetadata,
+                        startIndex,
+                        rangeEnd,
+                        replaceCount))
+                    {
+                        break;
+                    }
+                }
+
+                if (replacements.Length == 0)
+                    return;
+
+                ReplaceMatchesWithReplacements(
+                    ref replacements,
+                    replacementBuilder.AsSpan(),
+                    startIndex,
+                    count);
+            }
+            finally
+            {
+                replacementBuilder.Dispose();
+                replacements.Dispose();
+            }
+        }
+
+        private void ReplaceMatchesWithReplacements(
+            ref ValueListBuilder<TextMatchWithReplacement> replacements,
+            ReadOnlySpan<char> replacementBuffer,
+            int startIndex,
+            int count)
+        {
+            long totalDelta = 0;
+            long prefixDelta = 0;
+            bool canReplaceLeftToRight = true;
+
+            for (int i = 0; i < replacements.Length; i++)
+            {
+                TextMatchWithReplacement match = replacements[i];
+                long matchDelta = (long)match.ReplacementLength - match.Length;
+
+                totalDelta += matchDelta;
+                prefixDelta += matchDelta;
+
+                if (prefixDelta > 0)
+                    canReplaceLeftToRight = false;
+            }
+
+            long suffixDelta = 0;
+            bool canReplaceRightToLeft = true;
+
+            for (int i = replacements.Length - 1; i >= 0; i--)
+            {
+                TextMatchWithReplacement match = replacements[i];
+                suffixDelta += (long)match.ReplacementLength - match.Length;
+
+                if (suffixDelta < 0)
+                    canReplaceRightToLeft = false;
+            }
+
+            if (totalDelta < int.MinValue || totalDelta > int.MaxValue)
+                throw new OutOfMemoryException();
+
+            int delta = (int)totalDelta;
+
+            long finalLengthLong = (long)m_Position + delta;
+
+            if (finalLengthLong < 0 ||
+                finalLengthLong > m_MaxCapacity ||
+                finalLengthLong > int.MaxValue)
+            {
+                throw new OutOfMemoryException();
+            }
+
+            int finalLength = (int)finalLengthLong;
+
+            if (finalLength <= m_Chars.Length)
+            {
+                if (canReplaceLeftToRight)
+                {
+                    ReplaceMatchesWithReplacementsLeftToRight(
+                        m_Chars,
+                        m_Chars,
+                        m_Position,
+                        ref replacements,
+                        replacementBuffer);
+                }
+                else if (canReplaceRightToLeft)
+                {
+                    ReplaceMatchesWithReplacementsRightToLeft(
+                        m_Chars,
+                        m_Chars,
+                        m_Position,
+                        finalLength,
+                        ref replacements,
+                        replacementBuffer);
+                }
+                else
+                {
+                    // Neither direction is safe for in-place mutation.
+                    char[] newChars = allocator.Allocate(m_Chars.Length);
+
+                    ReplaceMatchesWithReplacementsLeftToRight(
+                        m_Chars,
+                        newChars,
+                        m_Position,
+                        ref replacements,
+                        replacementBuffer);
+
+                    char[] oldChars = m_Chars;
+                    m_Chars = newChars;
+
+                    allocator.Return(oldChars);
+                }
+            }
+            else
+            {
+                // The final result exceeds the existing capacity.
+                int newCapacity = CalculateNewArrayLength(delta);
+
+                if (newCapacity < finalLength || newCapacity > m_MaxCapacity)
+                    throw new OutOfMemoryException();
+
+                char[] newChars = allocator.Allocate(newCapacity);
+
+                ReplaceMatchesWithReplacementsLeftToRight(
+                    m_Chars,
+                    newChars,
+                    m_Position,
+                    ref replacements,
+                    replacementBuffer);
+
+                char[] oldChars = m_Chars;
+                m_Chars = newChars;
+                m_Position = finalLength;
+
+                allocator.Return(oldChars);
+            }
+
+            m_Position = finalLength;
+
+            //Debug.Assert(m_Position == finalLength);
+            Debug.Assert(startIndex >= 0);
+            Debug.Assert(count >= 0);
+            //Debug.Assert((long)startIndex + count <= m_Position - delta);
+        }
+
+        private static void ReplaceMatchesWithReplacementsLeftToRight(
+            char[] source,
+            char[] destination,
+            int sourceLength,
+            ref ValueListBuilder<TextMatchWithReplacement> replacements,
+            ReadOnlySpan<char> replacementBuffer)
+        {
+            int sourceIndex = 0;
+            int destinationIndex = 0;
+
+            for (int i = 0; i < replacements.Length; i++)
+            {
+                TextMatchWithReplacement match = replacements[i];
+
+                // Copy the unchanged text preceding this match.
+                int unchangedLength = match.Index - sourceIndex;
+
+                source.AsSpan(sourceIndex, unchangedLength).CopyTo(
+                    destination.AsSpan(destinationIndex, unchangedLength));
+
+                sourceIndex += unchangedLength;
+                destinationIndex += unchangedLength;
+
+                // Copy the replacement text.
+                ReadOnlySpan<char> replacement = replacementBuffer.Slice(
+                    match.ReplacementIndex,
+                    match.ReplacementLength);
+
+                replacement.CopyTo(destination.AsSpan(destinationIndex, replacement.Length));
+
+                sourceIndex += match.Length;
+                destinationIndex += replacement.Length;
+            }
+
+            // Copy the remaining unchanged text, including the suffix.
+            int remainingLength = sourceLength - sourceIndex;
+
+            source.AsSpan(sourceIndex, remainingLength).CopyTo(
+                destination.AsSpan(destinationIndex, remainingLength));
+        }
+
+        private static void ReplaceMatchesWithReplacementsRightToLeft(
+            char[] source,
+            char[] destination,
+            int sourceLength,
+            int finalLength,
+            ref ValueListBuilder<TextMatchWithReplacement> replacements,
+            ReadOnlySpan<char> replacementBuffer)
+        {
+            int sourceIndex = sourceLength;
+            int destinationIndex = finalLength;
+
+            for (int i = replacements.Length - 1; i >= 0; i--)
+            {
+                TextMatchWithReplacement match = replacements[i];
+
+                int matchEnd = match.Index + match.Length;
+
+                // Copy the unchanged text following this match.
+                int unchangedLength = sourceIndex - matchEnd;
+
+                destinationIndex -= unchangedLength;
+
+                source.AsSpan(matchEnd, unchangedLength).CopyTo(
+                    destination.AsSpan(destinationIndex, unchangedLength));
+
+                sourceIndex = match.Index;
+
+                // Copy the replacement text.
+                destinationIndex -= match.ReplacementLength;
+
+                replacementBuffer.Slice(
+                    match.ReplacementIndex,
+                    match.ReplacementLength).CopyTo(
+                        destination.AsSpan(destinationIndex, match.ReplacementLength));
+            }
+
+            // Copy the unchanged prefix preceding the first match.
+            source.AsSpan(0, sourceIndex).CopyTo(
+                destination.AsSpan(0, sourceIndex));
+        }
+
+        private static void AppendReplacement(
+            ref ValueStringBuilder replacementBuilder,
+            ReadOnlySpan<char> replacement,
+            ReadOnlySpan<char> source,
+            Match match,
+            RegexGroupMetadata groupMetadata)
+        {
+            int position = 0;
+
+            while (position < replacement.Length)
+            {
+                int specialIndex = replacement.Slice(position).IndexOfAny('\\', '$');
+
+                if (specialIndex < 0)
+                {
+                    replacementBuilder.Append(replacement.Slice(position));
+                    break;
+                }
+
+                specialIndex += position;
+
+                // Append the ordinary text preceding the special character.
+                if (specialIndex > position)
+                {
+                    replacementBuilder.Append(
+                        replacement.Slice(position, specialIndex - position));
+                }
+
+                char specialChar = replacement[specialIndex];
+                position = specialIndex + 1;
+
+                if (specialChar == '\\')
+                {
+                    if (position >= replacement.Length)
+                    {
+                        throw new ArgumentException(
+                            "A replacement string cannot end with an escape character.",
+                            nameof(replacement));
+                    }
+
+                    // In replacement syntax, a backslash escapes the next character.
+                    replacementBuilder.Append(replacement[position++]);
+                    continue;
+                }
+
+                // A dollar sign must be followed by a group number or a named group.
+                if (position >= replacement.Length)
+                {
+                    throw new ArgumentException(
+                        "A replacement string contains an incomplete group reference.",
+                        nameof(replacement));
+                }
+
+                int groupNumber;
+
+                if (replacement[position] == '{')
+                {
+                    int nameStart = position + 1;
+                    int closingBrace = replacement.Slice(nameStart).IndexOf('}');
+
+                    if (closingBrace < 0)
+                    {
+                        throw new ArgumentException(
+                            "A named group reference is missing its closing brace.",
+                            nameof(replacement));
+                    }
+
+                    if (closingBrace == 0)
+                    {
+                        throw new ArgumentException(
+                            "A named group reference cannot be empty.",
+                            nameof(replacement));
+                    }
+
+                    ReadOnlySpan<char> groupName =
+                        replacement.Slice(nameStart, closingBrace);
+
+                    if (!groupMetadata.TryGetGroupNumber(groupName, out groupNumber))
+                    {
+                        throw new ArgumentException(
+                            "The replacement string refers to an undefined group.",
+                            nameof(replacement));
+                    }
+
+                    position = nameStart + closingBrace + 1;
+                }
+                else
+                {
+                    char firstDigit = replacement[position];
+
+                    if ((uint)(firstDigit - '0') > 9)
+                    {
+                        throw new ArgumentException(
+                            "A dollar sign must be followed by a group number or a named group.",
+                            nameof(replacement));
+                    }
+
+                    groupNumber = firstDigit - '0';
+
+                    if (!groupMetadata.ContainsGroupNumber(groupNumber))
+                    {
+                        throw new ArgumentException(
+                            "The replacement string refers to an undefined group.",
+                            nameof(replacement));
+                    }
+
+                    position++;
+
+                    // Java-style numeric references start with one digit. Additional
+                    // digits are consumed greedily only while the resulting group
+                    // number exists.
+                    while (position < replacement.Length)
+                    {
+                        char digit = replacement[position];
+
+                        if ((uint)(digit - '0') > 9)
+                            break;
+
+                        int digitValue = digit - '0';
+
+                        if (groupNumber > (int.MaxValue - digitValue) / 10)
+                            break;
+
+                        int candidate = groupNumber * 10 + digitValue;
+
+                        if (!groupMetadata.ContainsGroupNumber(candidate))
+                            break;
+
+                        groupNumber = candidate;
+                        position++;
+                    }
+                }
+
+                Group group = match.Groups[groupNumber];
+
+                // Group.Value would create a string for each capture. Use its index
+                // and length to append directly from the original input instead.
+                replacementBuilder.Append(source.Slice(group.Index, group.Length));
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static bool AppendMatchWithReplacement(
+            ref ValueListBuilder<TextMatchWithReplacement> replacements,
+            ref ValueStringBuilder replacementBuilder,
+            ReadOnlySpan<char> replacement,
+            ReadOnlySpan<char> source,
+            Match match,
+            RegexGroupMetadata groupMetadata,
+            int startIndex,
+            int rangeEnd,
+            int replaceCount)
+        {
+            if (match.Index < startIndex ||
+                (uint)match.Index + (uint)match.Length > (uint)rangeEnd)
+            {
+                return true;
+            }
+
+            int replacementIndex = replacementBuilder.Length;
+
+            AppendReplacement(
+                ref replacementBuilder,
+                replacement,
+                source,
+                match,
+                groupMetadata);
+
+            int replacementLength = replacementBuilder.Length - replacementIndex;
+
+            replacements.Append(new TextMatchWithReplacement(
+                match.Index,
+                match.Length,
+                replacementIndex,
+                replacementLength));
+
+            return replaceCount == 0 || replacements.Length < replaceCount;
+        }
+
+        private static void AppendReplacement(ref ValueStringBuilder replacementBuilder, ReadOnlySpan<char> replacement, Match match, Regex pattern)
+        {
+            int position = 0;
+
+            while (position < replacement.Length)
+            {
+                int specialIndex = replacement.Slice(position).IndexOfAny('\\', '$');
+
+                if (specialIndex < 0)
+                {
+                    replacementBuilder.Append(replacement.Slice(position));
+                    break;
+                }
+
+                specialIndex += position;
+
+                // Append the ordinary text preceding the special character.
+                if (specialIndex > position)
+                    replacementBuilder.Append(replacement.Slice(position, specialIndex - position));
+
+                char specialChar = replacement[specialIndex];
+                position = specialIndex + 1;
+
+                if (specialChar == '\\')
+                {
+                    if (position >= replacement.Length)
+                        throw new ArgumentException("A replacement string cannot end with an escape character.", nameof(replacement));
+
+                    replacementBuilder.Append(replacement[position++]);
+                    continue;
+                }
+
+                // A dollar sign must be followed by a group number or a named group.
+                if (position >= replacement.Length)
+                    throw new ArgumentException("A replacement string contains an incomplete group reference.", nameof(replacement));
+
+                int groupNumber;
+
+                if (replacement[position] == '{')
+                {
+                    int nameStart = ++position;
+                    int closingBrace = replacement.Slice(position).IndexOf('}');
+
+                    if (closingBrace < 0)
+                        throw new ArgumentException("A named group reference is missing its closing brace.", nameof(replacement));
+
+                    if (closingBrace == 0)
+                        throw new ArgumentException("A named group reference cannot be empty.", nameof(replacement));
+
+                    ReadOnlySpan<char> groupName = replacement.Slice(nameStart, closingBrace);
+
+                    // GroupNumberFromName requires a string. This allocation occurs only
+                    // for named group references.
+                    groupNumber = pattern.GroupNumberFromName(groupName.ToString());
+
+                    if (groupNumber < 0)
+                        throw new ArgumentException("The replacement string refers to an undefined group.", nameof(replacement));
+
+                    position = nameStart + closingBrace + 1;
+                }
+                else
+                {
+                    char firstDigit = replacement[position];
+
+                    if ((uint)(firstDigit - '0') > 9)
+                        throw new ArgumentException("A dollar sign must be followed by a group number or a named group.", nameof(replacement));
+
+                    groupNumber = firstDigit - '0';
+
+                    if (pattern.GroupNameFromNumber(groupNumber) is null)
+                        throw new ArgumentException("The replacement string refers to an undefined group.", nameof(replacement));
+
+                    position++;
+
+                    // Java's numeric group syntax consumes additional digits only
+                    // while the resulting group number exists.
+                    while (position < replacement.Length)
+                    {
+                        char digit = replacement[position];
+
+                        if ((uint)(digit - '0') > 9)
+                            break;
+
+                        int digitValue = digit - '0';
+
+                        if (groupNumber > (int.MaxValue - digitValue) / 10)
+                            break;
+
+                        int candidate = groupNumber * 10 + digitValue;
+
+                        if (pattern.GroupNameFromNumber(candidate) is null)
+                            break;
+
+                        groupNumber = candidate;
+                        position++;
+                    }
+                }
+
+                replacementBuilder.Append(match.Groups[groupNumber].Value);
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static bool AppendMatchWithReplacement(
+            ref ValueListBuilder<TextMatchWithReplacement> replacements,
+            ref ValueStringBuilder replacementBuilder,
+            ReadOnlySpan<char> replacement,
+            Match match,
+            Regex pattern,
+            int startIndex,
+            int rangeEnd,
+            int replaceCount)
+        {
+            if (match.Index < startIndex || (uint)match.Index + (uint)match.Length > (uint)rangeEnd)
+            {
+                return true;
+            }
+
+            int replacementIndex = replacementBuilder.Length;
+
+            AppendReplacement(ref replacementBuilder, replacement, match, pattern);
+
+            int replacementLength = replacementBuilder.Length - replacementIndex;
+
+            replacements.Append(new TextMatchWithReplacement(
+                match.Index,
+                match.Length,
+                replacementIndex,
+                replacementLength));
+
+            return replaceCount == 0 || replacements.Length < replaceCount;
+        }
+
         #endregion ReplaceAll (from JDK String)
 
         #region Private helpers
@@ -1070,6 +1679,384 @@ namespace J2N.Text
 
             public int Index { get; }
             public int Length { get; }
+        }
+
+        internal readonly struct TextMatchWithReplacement
+        {
+            public TextMatchWithReplacement(
+                int index,
+                int length,
+                int replacementIndex,
+                int replacementLength)
+            {
+                Index = index;
+                Length = length;
+                ReplacementIndex = replacementIndex;
+                ReplacementLength = replacementLength;
+            }
+
+            public int Index { get; }
+            public int Length { get; }
+            public int ReplacementIndex { get; }
+            public int ReplacementLength { get; }
+        }
+
+        private sealed class RegexGroupMetadata
+        {
+            private readonly string[] groupNames;
+            private readonly int[] groupNumbers;
+
+            private RegexGroupMetadata(string[] groupNames, int[] groupNumbers)
+            {
+                this.groupNames = groupNames;
+                this.groupNumbers = groupNumbers;
+            }
+
+            public static RegexGroupMetadata Create(Regex pattern)
+            {
+                return new RegexGroupMetadata(
+                    pattern.GetGroupNames(),
+                    pattern.GetGroupNumbers());
+            }
+
+            public static RegexGroupMetadata Parse(string pattern)
+            {
+                return Parse(pattern, RegexOptions.None);
+            }
+
+            private static RegexGroupMetadata Parse(string pattern, RegexOptions initialOptions)
+            {
+                var namedGroups = new List<string>();
+                var optionStack = new List<RegexOptions>();
+
+                RegexOptions options = initialOptions;
+                int unnamedGroupCount = 0;
+                int index = 0;
+                int patternLength = pattern.Length;
+                int characterClassDepth = 0;
+
+                while (index < patternLength)
+                {
+                    char c = pattern[index];
+
+                    if (characterClassDepth != 0)
+                    {
+                        if (c == '\\')
+                        {
+                            // An escaped character cannot open or close a class.
+                            index += Math.Min(2, patternLength - index);
+                            continue;
+                        }
+
+                        if (c == '[' && index > 0 && pattern[index - 1] == '-')
+                        {
+                            // .NET character-class subtraction.
+                            characterClassDepth++;
+                            index++;
+                            continue;
+                        }
+
+                        if (c == ']')
+                            characterClassDepth--;
+
+                        index++;
+                        continue;
+                    }
+
+                    if ((options & RegexOptions.IgnorePatternWhitespace) != 0)
+                    {
+                        if (char.IsWhiteSpace(c))
+                        {
+                            index++;
+                            continue;
+                        }
+
+                        if (c == '#')
+                        {
+                            // Ignore a line comment outside a character class.
+                            while (index < patternLength &&
+                                pattern[index] != '\r' &&
+                                pattern[index] != '\n')
+                            {
+                                index++;
+                            }
+
+                            continue;
+                        }
+                    }
+
+                    if (c == '\\')
+                    {
+                        // Escaped parentheses and brackets are not syntax.
+                        index += Math.Min(2, patternLength - index);
+                        continue;
+                    }
+
+                    if (c == '[')
+                    {
+                        characterClassDepth = 1;
+                        index++;
+                        continue;
+                    }
+
+                    if (c == ')')
+                    {
+                        if (optionStack.Count != 0)
+                        {
+                            options = optionStack[optionStack.Count - 1];
+                            optionStack.RemoveAt(optionStack.Count - 1);
+                        }
+
+                        index++;
+                        continue;
+                    }
+
+                    if (c != '(')
+                    {
+                        index++;
+                        continue;
+                    }
+
+                    // Ordinary capturing group.
+                    if (index + 1 >= patternLength || pattern[index + 1] != '?')
+                    {
+                        if ((options & RegexOptions.ExplicitCapture) == 0)
+                            unnamedGroupCount++;
+
+                        optionStack.Add(options);
+                        index++;
+                        continue;
+                    }
+
+                    // Comment group: (?# comment )
+                    if (index + 2 < patternLength && pattern[index + 2] == '#')
+                    {
+                        int commentEnd = pattern.IndexOf(')', index + 3);
+
+                        if (commentEnd < 0)
+                            break;
+
+                        index = commentEnd + 1;
+                        continue;
+                    }
+
+                    // Named or balancing group: (?<name>...) or (?<name-other>...)
+                    if (index + 2 < patternLength && pattern[index + 2] == '<')
+                    {
+                        if (index + 3 < patternLength &&
+                            (pattern[index + 3] == '=' || pattern[index + 3] == '!'))
+                        {
+                            // Positive or negative lookbehind.
+                            optionStack.Add(options);
+                            index += 4;
+                            continue;
+                        }
+
+                        int nameEnd = pattern.IndexOf('>', index + 3);
+
+                        if (nameEnd < 0)
+                            break;
+
+                        ReadOnlySpan<char> groupName =
+                            pattern.AsSpan(index + 3, nameEnd - index - 3);
+
+                        int balancingSeparator = groupName.IndexOf('-');
+
+                        if (balancingSeparator >= 0)
+                            groupName = groupName.Slice(0, balancingSeparator);
+
+                        if (!groupName.IsEmpty)
+                            AddNamedGroup(namedGroups, groupName);
+
+                        optionStack.Add(options);
+                        index = nameEnd + 1;
+                        continue;
+                    }
+
+                    // Named or balancing group: (?'name'...) or (?'name-other'...)
+                    if (index + 2 < patternLength && pattern[index + 2] == '\'')
+                    {
+                        int nameEnd = pattern.IndexOf('\'', index + 3);
+
+                        if (nameEnd < 0)
+                            break;
+
+                        ReadOnlySpan<char> groupName =
+                            pattern.AsSpan(index + 3, nameEnd - index - 3);
+
+                        int balancingSeparator = groupName.IndexOf('-');
+
+                        if (balancingSeparator >= 0)
+                            groupName = groupName.Slice(0, balancingSeparator);
+
+                        if (!groupName.IsEmpty)
+                            AddNamedGroup(namedGroups, groupName);
+
+                        optionStack.Add(options);
+                        index = nameEnd + 1;
+                        continue;
+                    }
+
+                    // Inline options: (?imnsx), (?imnsx-imnsx), or scoped options
+                    // such as (?imnsx:...).
+                    int optionIndex = index + 2;
+                    bool removeOptions = false;
+                    bool recognizedOption = false;
+                    RegexOptions updatedOptions = options;
+
+                    while (optionIndex < patternLength)
+                    {
+                        char option = pattern[optionIndex];
+
+                        if (option == '-')
+                        {
+                            removeOptions = true;
+                            optionIndex++;
+                            continue;
+                        }
+
+                        if (!TryGetOptionFlag(option, out RegexOptions optionFlag))
+                            break;
+
+                        recognizedOption = true;
+
+                        if (removeOptions)
+                            updatedOptions &= ~optionFlag;
+                        else
+                            updatedOptions |= optionFlag;
+
+                        optionIndex++;
+                    }
+
+                    if (recognizedOption &&
+                        optionIndex < patternLength &&
+                        (pattern[optionIndex] == ':' || pattern[optionIndex] == ')'))
+                    {
+                        if (pattern[optionIndex] == ':')
+                        {
+                            // Scoped options affect only the contents of this group.
+                            optionStack.Add(options);
+                            options = updatedOptions;
+                        }
+                        else
+                        {
+                            // Unscoped options affect the remainder of the current
+                            // enclosing group.
+                            options = updatedOptions;
+                        }
+
+                        index = optionIndex + 1;
+                        continue;
+                    }
+
+                    // Other (?...) constructs are noncapturing. This includes
+                    // lookahead, atomic groups, and conditionals.
+                    optionStack.Add(options);
+                    index += 2;
+
+                    // A normal named-group conditional, (?(name)yes|no), has a
+                    // condition delimiter that is not itself a capturing group.
+                    if (index < patternLength && pattern[index] == '(')
+                    {
+                        int conditionEnd = pattern.IndexOf(')', index + 1);
+
+                        if (conditionEnd >= 0)
+                            index = conditionEnd + 1;
+                    }
+                }
+
+                int totalGroupCount = 1 + unnamedGroupCount + namedGroups.Count;
+
+                var groupNames = new string[totalGroupCount];
+                var groupNumbers = new int[totalGroupCount];
+
+                groupNames[0] = "0";
+                groupNumbers[0] = 0;
+
+                for (int i = 1; i <= unnamedGroupCount; i++)
+                {
+                    groupNames[i] = i.ToString(
+                        System.Globalization.CultureInfo.InvariantCulture);
+
+                    groupNumbers[i] = i;
+                }
+
+                for (int i = 0; i < namedGroups.Count; i++)
+                {
+                    int groupNumber = unnamedGroupCount + i + 1;
+                    groupNames[groupNumber] = namedGroups[i];
+                    groupNumbers[groupNumber] = groupNumber;
+                }
+
+                return new RegexGroupMetadata(groupNames, groupNumbers);
+            }
+
+            private static void AddNamedGroup(List<string> namedGroups, ReadOnlySpan<char> groupName)
+            {
+                for (int i = 0; i < namedGroups.Count; i++)
+                {
+                    if (groupName.SequenceEqual(namedGroups[i].AsSpan()))
+                        return;
+                }
+
+                namedGroups.Add(groupName.ToString());
+            }
+
+            private static bool TryGetOptionFlag(char option, out RegexOptions optionFlag)
+            {
+                switch (option)
+                {
+                    case 'i':
+                        optionFlag = RegexOptions.IgnoreCase;
+                        return true;
+
+                    case 'm':
+                        optionFlag = RegexOptions.Multiline;
+                        return true;
+
+                    case 'n':
+                        optionFlag = RegexOptions.ExplicitCapture;
+                        return true;
+
+                    case 's':
+                        optionFlag = RegexOptions.Singleline;
+                        return true;
+
+                    case 'x':
+                        optionFlag = RegexOptions.IgnorePatternWhitespace;
+                        return true;
+
+                    default:
+                        optionFlag = RegexOptions.None;
+                        return false;
+                }
+            }
+
+            public bool ContainsGroupNumber(int groupNumber)
+            {
+                for (int i = 0; i < groupNumbers.Length; i++)
+                {
+                    if (groupNumbers[i] == groupNumber)
+                        return true;
+                }
+
+                return false;
+            }
+
+            public bool TryGetGroupNumber(ReadOnlySpan<char> groupName, out int groupNumber)
+            {
+                for (int i = 0; i < groupNames.Length; i++)
+                {
+                    if (groupName.SequenceEqual(groupNames[i].AsSpan()))
+                    {
+                        groupNumber = groupNumbers[i];
+                        return true;
+                    }
+                }
+
+                groupNumber = 0;
+                return false;
+            }
         }
 
         #endregion Private helpers
