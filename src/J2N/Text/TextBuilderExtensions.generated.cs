@@ -3667,7 +3667,7 @@ namespace J2N.Text
         /// <typeparam name="TBuilder">The type of the target builder.</typeparam>
         /// <param name="text">The target builder.</param>
         /// <param name="pattern">The regular expression that identifies substrings to replace.</param>
-        /// <param name="newValue">The replacement string. This value may include backreferences and escape sequences.</param>
+        /// <param name="replacement">The replacement string. This value may include backreferences.</param>
         /// <param name="replaceCount">The maximum number of matches to replace, or <c>0</c> to replace all matches.</param>
         /// <returns>A reference to this instance after the operation has completed.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="pattern"/> is <see langword="null"/>.</exception>
@@ -3675,13 +3675,17 @@ namespace J2N.Text
         /// <remarks>
         /// This method is similar to the Java <c>String.replaceAll()</c> method. The specified regular expression
         /// is used to identify the portions of the current value to replace, and the replacement string determines
-        /// the text that is substituted for each match.
+        /// the text that is substituted for each match. However, note that the regular expression match and substitution
+        /// syntax is that of .NET, which differs from Java in some respects. See the documentation for <see cref="Regex"/>
+        /// for more information. When porting from Java, it is expected that all regular expressions be reviewed
+        /// and/or converted to ensure that they are compatible with .NET.
         /// <para/>
-        /// The replacement string may contain backreferences and escape sequences that are interpreted during
-        /// replacement. To insert a literal character that would otherwise be interpreted specially, use the
-        /// appropriate escape sequence.
+        /// The <paramref name="replacement"/> string may contain backreferences that refer to capturing groups in the regular expression.
+        /// The <a href="https://learn.microsoft.com/en-us/dotnet/standard/base-types/substitutions-in-regular-expressions">
+        /// .NET Regex substitution syntax</a> is fully supported. To insert a literal character that would otherwise be
+        /// interpreted specially, use the appropriate escape sequence.
         /// <para/>
-        /// If the replacement string is empty, each matching portion is removed. If no matches are found, the
+        /// If the <paramref name="replacement"/> string is empty, each matching portion is removed. If no matches are found, the
         /// value of this instance remains unchanged.
         /// <para/>
         /// Matching is performed against the current value of this instance. The regular expression may use
@@ -3692,13 +3696,13 @@ namespace J2N.Text
         /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, string, ReadOnlySpan{char}, int)" />
         /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, Regex, ReadOnlySpan{char}, int, int, int)" />
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static TBuilder ReplaceAll<TBuilder>(this TBuilder text, Regex pattern, ReadOnlySpan<char> newValue, int replaceCount = 0)
+        public static TBuilder ReplaceAll<TBuilder>(this TBuilder text, Regex pattern, ReadOnlySpan<char> replacement, int replaceCount = 0)
             where TBuilder : TextBuilder
         {
             if (text is null)
                 ThrowHelper.ThrowArgumentNullException(ExceptionArgument.text);
 
-            text.buffer.ReplaceAllInternal(pattern, newValue, replaceCount);
+            text.buffer.ReplaceAllInternal(pattern, replacement, replaceCount);
             return text;
         }
 
@@ -3706,7 +3710,7 @@ namespace J2N.Text
         /// <typeparam name="TBuilder">The type of the target builder.</typeparam>
         /// <param name="text">The target builder.</param>
         /// <param name="pattern">The regular expression pattern that identifies substrings to replace.</param>
-        /// <param name="newValue">The replacement string. This value may include backreferences and escape sequences.</param>
+        /// <param name="replacement">The replacement string. This value may include backreferences.</param>
         /// <param name="replaceCount">The maximum number of matches to replace, or <c>0</c> to replace all matches.</param>
         /// <returns>A reference to this instance after the operation has completed.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="pattern"/> is <see langword="null"/>.</exception>
@@ -3715,13 +3719,17 @@ namespace J2N.Text
         /// <remarks>
         /// This method is similar to the Java <c>String.replaceAll()</c> method. The specified regular expression
         /// is used to identify the portions of the current value to replace, and the replacement string determines
-        /// the text that is substituted for each match.
+        /// the text that is substituted for each match. However, note that the regular expression match and substitution
+        /// syntax is that of .NET, which differs from Java in some respects. See the documentation for <see cref="Regex"/>
+        /// for more information. When porting from Java, it is expected that all regular expressions be reviewed
+        /// and/or converted to ensure that they are compatible with .NET.
         /// <para/>
-        /// The replacement string may contain backreferences and escape sequences that are interpreted during
-        /// replacement. To insert a literal character that would otherwise be interpreted specially, use the
-        /// appropriate escape sequence.
+        /// The <paramref name="replacement"/> string may contain backreferences that refer to capturing groups in the regular expression.
+        /// The <a href="https://learn.microsoft.com/en-us/dotnet/standard/base-types/substitutions-in-regular-expressions">
+        /// .NET Regex substitution syntax</a> is fully supported. To insert a literal character that would otherwise be
+        /// interpreted specially, use the appropriate escape sequence.
         /// <para/>
-        /// If the replacement string is empty, each matching portion is removed. If no matches are found, the
+        /// If the <paramref name="replacement"/> string is empty, each matching portion is removed. If no matches are found, the
         /// value of this instance remains unchanged.
         /// <para/>
         /// Matching is performed against the current value of this instance. The regular expression may use
@@ -3731,13 +3739,13 @@ namespace J2N.Text
         /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, Regex, ReadOnlySpan{char}, int)" />
         /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, string, ReadOnlySpan{char}, int, int, int)" />
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static TBuilder ReplaceAll<TBuilder>(this TBuilder text, string pattern, ReadOnlySpan<char> newValue, int replaceCount = 0)
+        public static TBuilder ReplaceAll<TBuilder>(this TBuilder text, string pattern, ReadOnlySpan<char> replacement, int replaceCount = 0)
             where TBuilder : TextBuilder
         {
             if (text is null)
                 ThrowHelper.ThrowArgumentNullException(ExceptionArgument.text);
 
-            text.buffer.ReplaceAllInternal(pattern, newValue, replaceCount);
+            text.buffer.ReplaceAllInternal(pattern, replacement, replaceCount);
             return text;
         }
 
@@ -3748,7 +3756,7 @@ namespace J2N.Text
         /// <typeparam name="TBuilder">The type of the target builder.</typeparam>
         /// <param name="text">The target builder.</param>
         /// <param name="pattern">The regular expression that identifies substrings to replace.</param>
-        /// <param name="newValue">The replacement string. This value may include backreferences and escape sequences.</param>
+        /// <param name="replacement">The replacement string. This value may include backreferences.</param>
         /// <param name="startIndex">The zero-based starting position of the range in which to replace matches.</param>
         /// <param name="count">The number of characters in the range in which to replace matches.</param>
         /// <param name="replaceCount">The maximum number of matches to replace, or <c>0</c> to replace all matches.</param>
@@ -3764,13 +3772,17 @@ namespace J2N.Text
         /// <remarks>
         /// This method is similar to the Java <c>String.replaceAll()</c> method. The specified regular expression
         /// is used to identify the portions of the current value to replace, and the replacement string determines
-        /// the text that is substituted for each match.
+        /// the text that is substituted for each match. However, note that the regular expression match and substitution
+        /// syntax is that of .NET, which differs from Java in some respects. See the documentation for <see cref="Regex"/>
+        /// for more information. When porting from Java, it is expected that all regular expressions be reviewed
+        /// and/or converted to ensure that they are compatible with .NET.
         /// <para/>
-        /// The replacement string may contain backreferences and escape sequences that are interpreted during
-        /// replacement. To insert a literal character that would otherwise be interpreted specially, use the
-        /// appropriate escape sequence.
+        /// The <paramref name="replacement"/> string may contain backreferences that refer to capturing groups in the regular expression.
+        /// The <a href="https://learn.microsoft.com/en-us/dotnet/standard/base-types/substitutions-in-regular-expressions">
+        /// .NET Regex substitution syntax</a> is fully supported. To insert a literal character that would otherwise be
+        /// interpreted specially, use the appropriate escape sequence.
         /// <para/>
-        /// If the replacement string is empty, each matching portion is removed. If no matches are found, the
+        /// If the <paramref name="replacement"/> string is empty, each matching portion is removed. If no matches are found, the
         /// value of this instance remains unchanged.
         /// <para/>
         /// Matching is performed against the current value of this instance. The regular expression may use
@@ -3786,13 +3798,13 @@ namespace J2N.Text
         /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, Regex, ReadOnlySpan{char}, int)" />
         /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, string, ReadOnlySpan{char}, int, int, int)" />
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static TBuilder ReplaceAll<TBuilder>(this TBuilder text, Regex pattern, ReadOnlySpan<char> newValue, int startIndex, int count, int replaceCount = 0)
+        public static TBuilder ReplaceAll<TBuilder>(this TBuilder text, Regex pattern, ReadOnlySpan<char> replacement, int startIndex, int count, int replaceCount = 0)
             where TBuilder : TextBuilder
         {
             if (text is null)
                 ThrowHelper.ThrowArgumentNullException(ExceptionArgument.text);
 
-            text.buffer.ReplaceAllInternal(pattern, newValue, startIndex, count, replaceCount);
+            text.buffer.ReplaceAllInternal(pattern, replacement, startIndex, count, replaceCount);
             return text;
         }
 
@@ -3803,7 +3815,7 @@ namespace J2N.Text
         /// <typeparam name="TBuilder">The type of the target builder.</typeparam>
         /// <param name="text">The target builder.</param>
         /// <param name="pattern">The regular expression pattern that identifies substrings to replace.</param>
-        /// <param name="newValue">The replacement string. This value may include backreferences and escape sequences.</param>
+        /// <param name="replacement">The replacement string. This value may include backreferences.</param>
         /// <param name="startIndex">The zero-based starting position of the range in which to replace matches.</param>
         /// <param name="count">The number of characters in the range in which to replace matches.</param>
         /// <param name="replaceCount">The maximum number of matches to replace, or <c>0</c> to replace all matches.</param>
@@ -3820,13 +3832,17 @@ namespace J2N.Text
         /// <remarks>
         /// This method is similar to the Java <c>String.replaceAll()</c> method. The specified regular expression
         /// is used to identify the portions of the current value to replace, and the replacement string determines
-        /// the text that is substituted for each match.
+        /// the text that is substituted for each match. However, note that the regular expression match and substitution
+        /// syntax is that of .NET, which differs from Java in some respects. See the documentation for <see cref="Regex"/>
+        /// for more information. When porting from Java, it is expected that all regular expressions be reviewed
+        /// and/or converted to ensure that they are compatible with .NET.
         /// <para/>
-        /// The replacement string may contain backreferences and escape sequences that are interpreted during
-        /// replacement. To insert a literal character that would otherwise be interpreted specially, use the
-        /// appropriate escape sequence.
+        /// The <paramref name="replacement"/> string may contain backreferences that refer to capturing groups in the regular expression.
+        /// The <a href="https://learn.microsoft.com/en-us/dotnet/standard/base-types/substitutions-in-regular-expressions">
+        /// .NET Regex substitution syntax</a> is fully supported. To insert a literal character that would otherwise be
+        /// interpreted specially, use the appropriate escape sequence.
         /// <para/>
-        /// If the replacement string is empty, each matching portion is removed. If no matches are found, the
+        /// If the <paramref name="replacement"/> string is empty, each matching portion is removed. If no matches are found, the
         /// value of this instance remains unchanged.
         /// <para/>
         /// Matching is performed against the current value of this instance. The regular expression may use
@@ -3841,13 +3857,13 @@ namespace J2N.Text
         /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, string, ReadOnlySpan{char}, int)" />
         /// <seealso cref="ReplaceAll{TBuilder}(TBuilder, Regex, ReadOnlySpan{char}, int, int, int)" />
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static TBuilder ReplaceAll<TBuilder>(this TBuilder text, string pattern, ReadOnlySpan<char> newValue, int startIndex, int count, int replaceCount = 0)
+        public static TBuilder ReplaceAll<TBuilder>(this TBuilder text, string pattern, ReadOnlySpan<char> replacement, int startIndex, int count, int replaceCount = 0)
             where TBuilder : TextBuilder
         {
             if (text is null)
                 ThrowHelper.ThrowArgumentNullException(ExceptionArgument.text);
 
-            text.buffer.ReplaceAllInternal(pattern, newValue, startIndex, count, replaceCount);
+            text.buffer.ReplaceAllInternal(pattern, replacement, startIndex, count, replaceCount);
             return text;
         }
 
