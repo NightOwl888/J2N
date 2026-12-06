@@ -1444,21 +1444,16 @@ namespace J2N.Text
                     canReplaceRightToLeft = false;
             }
 
-            if (totalDelta < int.MinValue || totalDelta > int.MaxValue)
-                throw new OutOfMemoryException();
-
             int delta = (int)totalDelta;
 
-            long finalLengthLong = (long)m_Position + delta;
-
-            if (finalLengthLong < 0 ||
-                finalLengthLong > m_MaxCapacity ||
-                finalLengthLong > int.MaxValue)
-            {
+            if (delta != totalDelta)
                 throw new OutOfMemoryException();
-            }
 
+            long finalLengthLong = (long)m_Position + delta;
             int finalLength = (int)finalLengthLong;
+
+            if (finalLength != finalLengthLong)
+                throw new OutOfMemoryException();
 
             if (finalLength <= m_Chars.Length)
             {
@@ -1511,34 +1506,44 @@ namespace J2N.Text
             }
             else
             {
-                // The final result exceeds the existing capacity.
-                int newCapacity = CalculateNewArrayLength(delta);
-
-                if (newCapacity < finalLength || newCapacity > m_MaxCapacity)
-                    throw new OutOfMemoryException();
-
-                char[] newChars = allocator.Allocate(newCapacity);
-
-                ReplaceMatchesWithReplacementsLeftToRight(
-                    m_Chars,
-                    newChars,
-                    m_Position,
+                ReplaceMatchesWithReplacementsWithExpansion(
                     ref replacements,
+                    delta,
+                    m_Position,
+                    finalLength,
                     replacementBuffer);
-
-                char[] oldChars = m_Chars;
-                m_Chars = newChars;
-                m_Position = finalLength;
-
-                allocator.Return(oldChars);
             }
 
             m_Position = finalLength;
 
-            //Debug.Assert(m_Position == finalLength);
             Debug.Assert(startIndex >= 0);
             Debug.Assert(count >= 0);
-            //Debug.Assert((long)startIndex + count <= m_Position - delta);
+        }
+
+        private void ReplaceMatchesWithReplacementsWithExpansion(
+            ref ValueListBuilder<TextMatchWithReplacement> replacements,
+            int delta,
+            int sourceLength,
+            int finalLength,
+            scoped ReadOnlySpan<char> replacementBuffer)
+        {
+            if ((uint)finalLength > (uint)m_MaxCapacity)
+            {
+                ThrowHelper.ThrowArgumentOutOfRangeException(ExceptionArgument.requiredLength, ExceptionResource.ArgumentOutOfRange_SmallCapacity);
+            }
+
+            char[] oldArray = m_Chars;
+            char[] newArray = allocator.Allocate(CalculateNewArrayLength(delta));
+
+            ReadOnlySpan<char> source = oldArray;
+            Span<char> destination = newArray;
+
+            // Copy prefix before replacement range + replacements
+            ReplaceMatchesWithReplacementsLeftToRight(source, destination, sourceLength, ref replacements, replacementBuffer);
+
+            m_Chars = newArray;
+            m_Position = finalLength;
+            allocator.Return(oldArray);
         }
 
         private static void ReplaceMatchesWithReplacementsLeftToRight(

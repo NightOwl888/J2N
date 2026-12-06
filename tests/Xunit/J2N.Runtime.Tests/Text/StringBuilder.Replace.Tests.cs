@@ -1408,5 +1408,114 @@ namespace J2N.Text.Tests
 
             Assert.Equal("${g}${h}XX P aXXXXbXX S", buffer.ToString());
         }
+
+
+        public static IEnumerable<object[]> ReplaceAll_Invalid_TestData()
+        {
+            // value, newValue, useRegexPattern, replaceCount,
+            // expectedExceptionType, expectedParamName
+
+            // null Regex pattern
+            yield return new object[] { "Hello", "X", true, 0, typeof(ArgumentNullException), "pattern" };
+
+            // negative replaceCount
+            yield return new object[] { "Hello", "X", false, -1, typeof(ArgumentOutOfRangeException), "replaceCount" };
+
+            // replacement would exceed MaxCapacity
+            yield return new object[] { "12345", "ABCDEF", false, 0, typeof(ArgumentOutOfRangeException), "requiredLength" };
+
+            // replacement would exceed MaxCapacity (with backreference)
+            yield return new object[] { "12345", "$1A", false, 0, typeof(ArgumentOutOfRangeException), "requiredLength" };
+        }
+
+        public static IEnumerable<object[]> ReplaceAll_Range_Invalid_TestData()
+        {
+            // value, newValue, useRegexPattern, startIndex, count, replaceCount,
+            // expectedExceptionType, expectedParamName
+
+            // null Regex pattern
+            yield return new object[] { "Hello", "X", true, 0, 5, 0, typeof(ArgumentNullException), "pattern" };
+
+            // invalid start index
+            yield return new object[] { "Hello", "X", false, -1, 0, 0, typeof(ArgumentOutOfRangeException), "startIndex" };
+            yield return new object[] { "Hello", "X", false, 6, 0, 0, typeof(ArgumentOutOfRangeException), "startIndex" };
+
+            // invalid count
+            yield return new object[] { "Hello", "X", false, 0, -1, 0, typeof(ArgumentOutOfRangeException), "count" };
+            yield return new object[] { "Hello", "X", false, 4, 2, 0, typeof(ArgumentOutOfRangeException), "count" };
+
+            // negative replaceCount
+            yield return new object[] { "Hello", "X", false, 0, 5, -1, typeof(ArgumentOutOfRangeException), "replaceCount" };
+
+            // replacement would exceed MaxCapacity
+            yield return new object[] { "12345", "ABCDEF", false, 0, 5, 0, typeof(ArgumentOutOfRangeException), "requiredLength" };
+
+            // replacement would exceed MaxCapacity (with backreference)
+            yield return new object[] { "12345", "$1A", false, 0, 5, 0, typeof(ArgumentOutOfRangeException), "requiredLength" };
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_Invalid_TestData))]
+        public void ReplaceAll_Regex_Invalid(string value, string newValue, bool useRegexPattern, int replaceCount, Type exceptionType, string paramName)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(
+                capacity: value.Length,
+                maxCapacity: value.Length);
+
+            builder.Append(value);
+
+            Regex pattern = useRegexPattern ? null : new Regex(@"(\d+)");
+
+            AssertExtensions.Throws(exceptionType, paramName,
+                () => builder.ReplaceAll(pattern, newValue.AsSpan(), replaceCount));
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_Invalid_TestData))]
+        public void ReplaceAll_String_Invalid(string value, string newValue, bool useRegexPattern, int replaceCount, Type exceptionType, string paramName)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(
+                capacity: value.Length,
+                maxCapacity: value.Length);
+
+            builder.Append(value);
+
+            string pattern = useRegexPattern ? null : @"(\d+)";
+
+            AssertExtensions.Throws(exceptionType, paramName,
+                () => builder.ReplaceAll(pattern, newValue.AsSpan(), replaceCount));
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_Range_Invalid_TestData))]
+        public void ReplaceAll_Regex_Range_Invalid(string value, string newValue, bool useRegexPattern, int startIndex, int count, int replaceCount, Type exceptionType, string paramName)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(
+                capacity: value.Length,
+                maxCapacity: value.Length);
+
+            builder.Append(value);
+
+            Regex pattern = useRegexPattern ? null : new Regex(@"(\d+)");
+
+            AssertExtensions.Throws(exceptionType, paramName,
+                () => builder.ReplaceAll(pattern, newValue.AsSpan(), startIndex, count, replaceCount));
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_Range_Invalid_TestData))]
+        public void ReplaceAll_String_Range_Invalid(string value, string newValue, bool useRegexPattern, int startIndex, int count, int replaceCount, Type exceptionType, string paramName)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(
+                capacity: value.Length,
+                maxCapacity: value.Length);
+
+            builder.Append(value);
+
+            string pattern = useRegexPattern ? null : @"(\d+)";
+
+            AssertExtensions.Throws(exceptionType, paramName,
+                () => builder.ReplaceAll(pattern, newValue.AsSpan(), startIndex, count, replaceCount));
+        }
     }
 }
