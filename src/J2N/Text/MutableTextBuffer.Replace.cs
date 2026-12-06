@@ -1481,13 +1481,11 @@ namespace J2N.Text
                     // Neither direction is safe for in-place mutation.
                     // Write into temporary storage, then copy the result back.
                     char[]? buffer = null;
-
+                    Span<char> temp = finalLength <= CharStackBufferSize
+                        ? stackalloc char[finalLength]
+                        : (buffer = LocalArrayPool.Instance.Rent(finalLength)).AsSpan(0, finalLength);
                     try
                     {
-                        scoped Span<char> temp = finalLength <= CharStackBufferSize
-                            ? stackalloc char[finalLength]
-                            : (buffer = LocalArrayPool.Instance.Rent(finalLength)).AsSpan(0, finalLength);
-
                         ReplaceMatchesWithReplacementsLeftToRight(
                             m_Chars.AsSpan(0, m_Position),
                             temp,
