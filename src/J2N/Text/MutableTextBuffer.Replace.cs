@@ -1791,7 +1791,6 @@ namespace J2N.Text
                             {
                                 // $number - all consecutive digits form one group number.
                                 int groupNumber = 0;
-                                int digitStart = position;
                                 bool overflow = false;
 
                                 while (position < replacement.Length)
