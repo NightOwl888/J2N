@@ -953,23 +953,24 @@ namespace J2N.Text.Tests
             // Single-digit group references.
             yield return new object[] { "ab12cd", @"([a-z]+)(\d+)", "$1-$2", "ab-12cd" };
 
-            // Greedy numeric parsing must fall back to the longest valid group number.
-            yield return new object[] { "abc", @"(a)(b)(c)", "$12", "a2" };
+            // All digits following '$' form one group number.
+            // Since group 12 does not exist, the entire substitution is literal.
+            yield return new object[] { "abc", @"(a)(b)(c)", "$12", "$12" };
 
             // A numeric reference can consume multiple digits when that group exists.
             yield return new object[] { "abcdefghij", @"(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)", "$10$1", "ja" };
 
-            // Escaped dollar sign with no capturing group.
-            yield return new object[] { "abc123", @"\d+", @"\$1", "abc$1" };
+            // A backslash is literal; an undefined group reference remains literal.
+            yield return new object[] { "abc123", @"\d+", @"\$1", @"abc\$1" };
 
-            // Escaped backslash.
-            yield return new object[] { "abc123", @"\d+", @"\\", @"abc\" };
+            // Backslashes are literal, not escape sequences.
+            yield return new object[] { "abc123", @"\d+", "\\", "abc\\" };
 
-            // Escaped dollar followed by a digit must remain literal, even when a matching group exists.
-            yield return new object[] { "abc123", @"(\d+)", @"\$1", "abc$1" };
+            // A backslash does not escape a dollar sign or prevent substitution.
+            yield return new object[] { "abc123", @"(\d+)", @"\$1", @"abc\123" };
 
-            // Escaped dollar followed by a group reference.
-            yield return new object[] { "abc123", @"(\d+)", @"\$$1", "abc$123" };
+            // A literal dollar sign is represented by $$, not \$.
+            yield return new object[] { "abc123", @"(\d+)", @"\$$1", @"abc\$1" };
 
             // Unmatched optional capture groups expand to empty text.
             yield return new object[] { "abc", @"(a)(b)?(c)", "$1$2$3", "abc" };
@@ -1016,6 +1017,7 @@ namespace J2N.Text.Tests
 
             // No matches.
             yield return new object[] { "abcdef", @"\d+", "#", "abcdef" };
+            yield return new object[] { "abcdef", @"\d+", "$", "abcdef" };
 
             // Empty replacement removes every match.
             yield return new object[] { "a1b22c333", @"\d+", "", "abc" };
@@ -1034,6 +1036,45 @@ namespace J2N.Text.Tests
 
             // Empty pattern matches at every position.
             yield return new object[] { "abc", "", "_", "_a_b_c_" };
+
+            // A literal dollar sign.
+            yield return new object[] { "abc123def", @"\d+", "$$", "abc$def" };
+
+            // The entire match.
+            yield return new object[] { "abc123def", @"\d+", "<$&>", "abc<123>def" };
+
+            // The original input text before and after the match.
+            yield return new object[] { "a1b2", @"\d", "<$`|$'>", "a<a|b2>b<a1b|>" };
+
+            // $+ with no capturing groups produces an empty string.
+            yield return new object[] { "abc123def", @"\d+", "$+", "abcdef" };
+
+            // $+ substitutes the final capture group, not the entire match.
+            yield return new object[] { "abc123def", @"(\d+)([a-z]+)", "$+", "abcdef" };
+
+            // An unmatched final capture group makes $+ empty.
+            yield return new object[] { "abc123", @"(\d+)([a-z]+)?", "$+", "abc" };
+
+            // The entire original input.
+            yield return new object[] { "a1b2", @"\d", "$_", "aa1b2ba1b2" };
+
+            // A numbered group can be referenced with ${number}.
+            yield return new object[] { "abc", @"(a)(b)(c)", "${1}1", "a1" };
+
+            // An undefined numbered group reference remains literal.
+            yield return new object[] { "abc", @"(a)(b)(c)", "$9", "$9" };
+
+            // An undefined named group reference remains literal.
+            yield return new object[] { "abc", @"(a)(b)(c)", "${missing}", "${missing}" };
+
+            // A named group and an unnamed group use .NET group numbering.
+            yield return new object[] { "John-Smith", @"(?<first>\w+)-(\w+)", "$1-${first}", "Smith-John" };
+
+            // A repeated capture group contributes its last captured value.
+            yield return new object[] { "abc", @"(\w)+", "$1", "c" };
+
+            // A literal dollar sign followed by a group reference.
+            yield return new object[] { "123", @"(\d+)", "$$$1", "$123" };
         }
 
         public static IEnumerable<object[]> ReplaceAll_Range_TestData()
@@ -1123,28 +1164,6 @@ namespace J2N.Text.Tests
             builder.ReplaceAll(regex, newValue, startIndex, count);
 
             Assert.Equal(expected, builder.ToString());
-        }
-
-        [Fact]
-        public void ReplaceAll_Regex_RightToLeft()
-        {
-            MutableTextBuffer builder = MutableTextBufferFactory("a12b345c");
-            Regex regex = new Regex(@"\d+", RegexOptions.RightToLeft);
-
-            builder.ReplaceAll(regex, "#");
-
-            Assert.Equal("a#b#c", builder.ToString());
-        }
-
-        [Fact]
-        public void ReplaceAll_Regex_RightToLeft_Range()
-        {
-            MutableTextBuffer builder = MutableTextBufferFactory("a12b345c");
-            Regex regex = new Regex(@"\d+", RegexOptions.RightToLeft);
-
-            builder.ReplaceAll(regex, "#", 1, 7);
-
-            Assert.Equal("a#b#c", builder.ToString());
         }
 
 
@@ -1251,27 +1270,84 @@ namespace J2N.Text.Tests
             Assert.Equal(expected, builder.ToString());
         }
 
-
-        [Fact]
-        public void ReplaceAll_Regex_RightToLeft_ReplaceCount()
+        public static IEnumerable<object[]> ReplaceAll_Regex_RightToLeft_TestData()
         {
-            MutableTextBuffer builder = MutableTextBufferFactory("a12b345c");
-            Regex regex = new Regex(@"\d+", RegexOptions.RightToLeft);
+            // Literal replacement.
+            yield return new object[] { "a12b345c", @"\d+", "#", "a#b#c" };
 
-            builder.ReplaceAll(regex, "#", 1);
-
-            Assert.Equal("a12b#c", builder.ToString());
+            // Replacement containing a group reference.
+            yield return new object[] { "a12b345c", @"(\d+)", "[$1]", "a[12]b[345]c" };
         }
 
-        [Fact]
-        public void ReplaceAll_Regex_RightToLeft_Range_ReplaceCount()
+        [Theory]
+        [MemberData(nameof(ReplaceAll_Regex_RightToLeft_TestData))]
+        public void ReplaceAll_Regex_RightToLeft(string value, string pattern, string newValue, string expected)
         {
-            MutableTextBuffer builder = MutableTextBufferFactory("a12b345c");
-            Regex regex = new Regex(@"\d+", RegexOptions.RightToLeft);
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+            Regex regex = new Regex(pattern, RegexOptions.RightToLeft);
 
-            builder.ReplaceAll(regex, "#", 1, 7, 1);
+            builder.ReplaceAll(regex, newValue);
 
-            Assert.Equal("a12b#c", builder.ToString());
+            Assert.Equal(expected, builder.ToString());
+        }
+
+        public static IEnumerable<object[]> ReplaceAll_Regex_RightToLeft_ReplaceCount_TestData()
+        {
+            // Replace only the rightmost match.
+            yield return new object[] { "a12b345c", @"\d+", "#", 1, "a12b#c" };
+
+            // Replacement parsing with only the rightmost match.
+            yield return new object[] { "a12b345c", @"(\d+)", "[$1]", 1, "a12b[345]c" };
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_Regex_RightToLeft_ReplaceCount_TestData))]
+        public void ReplaceAll_Regex_RightToLeft_ReplaceCount(string value, string pattern, string newValue, int replaceCount, string expected)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+            Regex regex = new Regex(pattern, RegexOptions.RightToLeft);
+
+            builder.ReplaceAll(regex, newValue, replaceCount);
+
+            Assert.Equal(expected, builder.ToString());
+        }
+
+        public static IEnumerable<object[]> ReplaceAll_Regex_RightToLeft_Range_TestData()
+        {
+            yield return new object[] { "a12b345c", @"\d+", "#", 1, 7, "a#b#c" };
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_Regex_RightToLeft_Range_TestData))]
+        public void ReplaceAll_Regex_RightToLeft_Range(string value, string pattern, string newValue, int startIndex, int count, string expected)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+            Regex regex = new Regex(pattern, RegexOptions.RightToLeft);
+
+            builder.ReplaceAll(regex, newValue, startIndex, count);
+
+            Assert.Equal(expected, builder.ToString());
+        }
+
+        public static IEnumerable<object[]> ReplaceAll_Regex_RightToLeft_Range_ReplaceCount_TestData()
+        {
+            // Literal replacement with a range and replacement limit.
+            yield return new object[] { "a12b345c", @"\d+", "#", 1, 7, 1, "a12b#c" };
+
+            // Replacement parsing with a range and replacement limit.
+            yield return new object[] { "a12b345c", @"(\d+)", "[$1]", 1, 7, 1, "a12b[345]c" };
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_Regex_RightToLeft_Range_ReplaceCount_TestData))]
+        public void ReplaceAll_Regex_RightToLeft_Range_ReplaceCount(string value, string pattern, string newValue, int startIndex, int count, int replaceCount, string expected)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+            Regex regex = new Regex(pattern, RegexOptions.RightToLeft);
+
+            builder.ReplaceAll(regex, newValue, startIndex, count, replaceCount);
+
+            Assert.Equal(expected, builder.ToString());
         }
 
         [Fact]
@@ -1292,52 +1368,6 @@ namespace J2N.Text.Tests
             Assert.Throws<ArgumentOutOfRangeException>(
                 () => builder.ReplaceAll(regex, "x", -1));
         }
-
-
-
-        [Fact]
-        public void ReplaceAll_Regex_RightToLeft_ReplacementParsing()
-        {
-            MutableTextBuffer builder = MutableTextBufferFactory("a12b345c");
-            Regex regex = new Regex(@"(\d+)", RegexOptions.RightToLeft);
-
-            builder.ReplaceAll(regex, "[$1]");
-
-            Assert.Equal("a[12]b[345]c", builder.ToString());
-        }
-
-        [Fact]
-        public void ReplaceAll_Regex_RightToLeft_ReplacementParsing_ReplaceCount()
-        {
-            MutableTextBuffer builder = MutableTextBufferFactory("a12b345c");
-            Regex regex = new Regex(@"(\d+)", RegexOptions.RightToLeft);
-
-            builder.ReplaceAll(regex, "[$1]", 1);
-
-            Assert.Equal("a12b[345]c", builder.ToString());
-        }
-
-        [Fact]
-        public void ReplaceAll_Regex_RightToLeft_Range_ReplacementParsing_ReplaceCount()
-        {
-            MutableTextBuffer builder = MutableTextBufferFactory("a12b345c");
-            Regex regex = new Regex(@"(\d+)", RegexOptions.RightToLeft);
-
-            builder.ReplaceAll(regex, "[$1]", 1, 7, 1);
-
-            Assert.Equal("a12b[345]c", builder.ToString());
-        }
-
-        [Fact]
-        public void ReplaceAll_String_InvalidReplacement_NoMatches()
-        {
-            MutableTextBuffer builder = MutableTextBufferFactory("abcdef");
-
-            builder.ReplaceAll(@"\d+", "$");
-
-            Assert.Equal("abcdef", builder.ToString());
-        }
-
 
         [Fact]
         public void ReplaceAll_Literal_SnapshotPreservesRangeAndAliasedNewValue()
