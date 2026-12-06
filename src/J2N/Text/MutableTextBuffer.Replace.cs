@@ -847,7 +847,7 @@ namespace J2N.Text
         {
             if (RequiresReplacementParsing(replacement))
             {
-                ReplaceAllWithReplacements(pattern, replacement, startIndex, count, replaceCount);
+                ReplaceAllWithSubstitutions(pattern, replacement, startIndex, count, replaceCount);
                 return;
             }
 
@@ -872,7 +872,7 @@ namespace J2N.Text
         {
             if (RequiresReplacementParsing(replacement))
             {
-                ReplaceAllWithReplacements(pattern, replacement, startIndex, count, replaceCount);
+                ReplaceAllWithSubstitutions(pattern, replacement, startIndex, count, replaceCount);
                 return;
             }
 
@@ -1351,7 +1351,7 @@ namespace J2N.Text
             Debug.Assert(destinationEnd == startIndex);
         }
 
-        private void ReplaceAllWithReplacements(Regex pattern, ReadOnlySpan<char> replacement, int startIndex, int count, int replaceCount)
+        private void ReplaceAllWithSubstitutions(Regex pattern, ReadOnlySpan<char> replacement, int startIndex, int count, int replaceCount)
         {
             string input = m_Chars.AsSpan(0, m_Position).ToString();
             ReadOnlySpan<char> source = input.AsSpan();
@@ -1359,7 +1359,7 @@ namespace J2N.Text
             RegexGroupMetadata groupMetadata = RegexGroupMetadata.Create(pattern);
             MatchCollection matches = pattern.Matches(input);
 
-            var replacements = new ValueListBuilder<TextMatchWithReplacement>(stackalloc TextMatchWithReplacement[32]);
+            var replacements = new ValueListBuilder<TextMatchWithSubstitution>(stackalloc TextMatchWithSubstitution[32]);
             var replacementBuilder = new ValueStringBuilder(stackalloc char[256]);
 
             try
@@ -1368,7 +1368,7 @@ namespace J2N.Text
 
                 foreach (Match match in matches)
                 {
-                    if (!AppendMatchWithReplacement(
+                    if (!AppendMatchWithSubstitution(
                         ref replacements,
                         ref replacementBuilder,
                         replacement,
@@ -1391,7 +1391,7 @@ namespace J2N.Text
                 if (pattern.RightToLeft)
                     replacements.Reverse();
 
-                ReplaceMatchesWithReplacements(
+                ReplaceMatchesWithSubstitutions(
                     ref replacements,
                     replacementBuilder.AsSpan(),
                     startIndex,
@@ -1404,14 +1404,14 @@ namespace J2N.Text
             }
         }
 
-        private void ReplaceAllWithReplacements(string pattern, ReadOnlySpan<char> replacement, int startIndex, int count, int replaceCount)
+        private void ReplaceAllWithSubstitutions(string pattern, ReadOnlySpan<char> replacement, int startIndex, int count, int replaceCount)
         {
             // For now, we just cascade this. Maybe someday we can implement a more efficient path that doesn't require compiling the regex.
-            ReplaceAllWithReplacements(new Regex(pattern), replacement, startIndex, count, replaceCount);
+            ReplaceAllWithSubstitutions(new Regex(pattern), replacement, startIndex, count, replaceCount);
         }
 
-        private void ReplaceMatchesWithReplacements(
-            ref ValueListBuilder<TextMatchWithReplacement> replacements,
+        private void ReplaceMatchesWithSubstitutions(
+            ref ValueListBuilder<TextMatchWithSubstitution> replacements,
             ReadOnlySpan<char> replacementBuffer,
             int startIndex,
             int count)
@@ -1422,7 +1422,7 @@ namespace J2N.Text
 
             for (int i = 0; i < replacements.Length; i++)
             {
-                TextMatchWithReplacement match = replacements[i];
+                TextMatchWithSubstitution match = replacements[i];
                 long matchDelta = (long)match.ReplacementLength - match.Length;
 
                 totalDelta += matchDelta;
@@ -1437,7 +1437,7 @@ namespace J2N.Text
 
             for (int i = replacements.Length - 1; i >= 0; i--)
             {
-                TextMatchWithReplacement match = replacements[i];
+                TextMatchWithSubstitution match = replacements[i];
                 suffixDelta += (long)match.ReplacementLength - match.Length;
 
                 if (suffixDelta < 0)
@@ -1459,7 +1459,7 @@ namespace J2N.Text
             {
                 if (canReplaceLeftToRight)
                 {
-                    ReplaceMatchesWithReplacementsLeftToRight(
+                    ReplaceMatchesWithSubstitutionsLeftToRight(
                         m_Chars,
                         m_Chars,
                         m_Position,
@@ -1468,7 +1468,7 @@ namespace J2N.Text
                 }
                 else if (canReplaceRightToLeft)
                 {
-                    ReplaceMatchesWithReplacementsRightToLeft(
+                    ReplaceMatchesWithSubstitutionsRightToLeft(
                         m_Chars,
                         m_Chars,
                         m_Position,
@@ -1486,7 +1486,7 @@ namespace J2N.Text
                         : (buffer = LocalArrayPool.Instance.Rent(finalLength)).AsSpan(0, finalLength);
                     try
                     {
-                        ReplaceMatchesWithReplacementsLeftToRight(
+                        ReplaceMatchesWithSubstitutionsLeftToRight(
                             m_Chars.AsSpan(0, m_Position),
                             temp,
                             m_Position,
@@ -1504,7 +1504,7 @@ namespace J2N.Text
             }
             else
             {
-                ReplaceMatchesWithReplacementsWithExpansion(
+                ReplaceMatchesWithSubstitutionsWithExpansion(
                     ref replacements,
                     delta,
                     m_Position,
@@ -1518,8 +1518,8 @@ namespace J2N.Text
             Debug.Assert(count >= 0);
         }
 
-        private void ReplaceMatchesWithReplacementsWithExpansion(
-            ref ValueListBuilder<TextMatchWithReplacement> replacements,
+        private void ReplaceMatchesWithSubstitutionsWithExpansion(
+            ref ValueListBuilder<TextMatchWithSubstitution> replacements,
             int delta,
             int sourceLength,
             int finalLength,
@@ -1537,18 +1537,18 @@ namespace J2N.Text
             Span<char> destination = newArray;
 
             // Copy prefix before replacement range + replacements
-            ReplaceMatchesWithReplacementsLeftToRight(source, destination, sourceLength, ref replacements, replacementBuffer);
+            ReplaceMatchesWithSubstitutionsLeftToRight(source, destination, sourceLength, ref replacements, replacementBuffer);
 
             m_Chars = newArray;
             m_Position = finalLength;
             allocator.Return(oldArray);
         }
 
-        private static void ReplaceMatchesWithReplacementsLeftToRight(
+        private static void ReplaceMatchesWithSubstitutionsLeftToRight(
             scoped ReadOnlySpan<char> source,
             scoped Span<char> destination,
             int sourceLength,
-            ref ValueListBuilder<TextMatchWithReplacement> replacements,
+            ref ValueListBuilder<TextMatchWithSubstitution> replacements,
             scoped ReadOnlySpan<char> replacementBuffer)
         {
             int sourceIndex = 0;
@@ -1556,7 +1556,7 @@ namespace J2N.Text
 
             for (int i = 0; i < replacements.Length; i++)
             {
-                TextMatchWithReplacement match = replacements[i];
+                TextMatchWithSubstitution match = replacements[i];
 
                 // Copy the unchanged text preceding this match.
                 int unchangedLength = match.Index - sourceIndex;
@@ -1585,12 +1585,12 @@ namespace J2N.Text
                 destination.Slice(destinationIndex, remainingLength));
         }
 
-        private static void ReplaceMatchesWithReplacementsRightToLeft(
+        private static void ReplaceMatchesWithSubstitutionsRightToLeft(
             scoped ReadOnlySpan<char> source,
             scoped Span<char> destination,
             int sourceLength,
             int finalLength,
-            ref ValueListBuilder<TextMatchWithReplacement> replacements,
+            ref ValueListBuilder<TextMatchWithSubstitution> replacements,
             scoped ReadOnlySpan<char> replacementBuffer)
         {
             int sourceIndex = sourceLength;
@@ -1598,7 +1598,7 @@ namespace J2N.Text
 
             for (int i = replacements.Length - 1; i >= 0; i--)
             {
-                TextMatchWithReplacement match = replacements[i];
+                TextMatchWithSubstitution match = replacements[i];
 
                 int matchEnd = match.Index + match.Length;
 
@@ -1627,8 +1627,8 @@ namespace J2N.Text
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static bool AppendMatchWithReplacement(
-            ref ValueListBuilder<TextMatchWithReplacement> replacements,
+        private static bool AppendMatchWithSubstitution(
+            ref ValueListBuilder<TextMatchWithSubstitution> replacements,
             ref ValueStringBuilder replacementBuilder,
             ReadOnlySpan<char> replacement,
             ReadOnlySpan<char> source,
@@ -1646,7 +1646,7 @@ namespace J2N.Text
 
             int replacementIndex = replacementBuilder.Length;
 
-            AppendReplacement(
+            AppendSubstitution(
                 ref replacementBuilder,
                 replacement,
                 source,
@@ -1655,7 +1655,7 @@ namespace J2N.Text
 
             int replacementLength = replacementBuilder.Length - replacementIndex;
 
-            replacements.Append(new TextMatchWithReplacement(
+            replacements.Append(new TextMatchWithSubstitution(
                 match.Index,
                 match.Length,
                 replacementIndex,
@@ -1664,7 +1664,7 @@ namespace J2N.Text
             return replaceCount == 0 || replacements.Length < replaceCount;
         }
 
-        private static void AppendReplacement(
+        private static void AppendSubstitution(
             ref ValueStringBuilder replacementBuilder,
             ReadOnlySpan<char> replacement,
             ReadOnlySpan<char> source,
@@ -1856,9 +1856,9 @@ namespace J2N.Text
             public int Length { get; }
         }
 
-        internal readonly struct TextMatchWithReplacement
+        internal readonly struct TextMatchWithSubstitution
         {
-            public TextMatchWithReplacement(
+            public TextMatchWithSubstitution(
                 int index,
                 int length,
                 int replacementIndex,
