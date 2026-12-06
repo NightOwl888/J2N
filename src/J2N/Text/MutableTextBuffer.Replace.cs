@@ -876,7 +876,7 @@ namespace J2N.Text
                 return;
             }
 
-            var replacements = new ValueListBuilder<TextMatch>(stackalloc TextMatch[64]);
+            var replacements = new ValueListBuilder<TextMatch>(stackalloc TextMatch[32]);
 
             try
             {
