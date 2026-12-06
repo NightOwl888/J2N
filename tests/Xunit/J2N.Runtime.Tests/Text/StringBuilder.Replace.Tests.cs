@@ -1517,5 +1517,275 @@ namespace J2N.Text.Tests
             AssertExtensions.Throws(exceptionType, paramName,
                 () => builder.ReplaceAll(pattern, newValue.AsSpan(), startIndex, count, replaceCount));
         }
+
+
+        // These tests confirm compatibility with the .NET Regex substitution syntax that
+        // is documented at: https://learn.microsoft.com/en-us/dotnet/standard/base-types/substitutions-in-regular-expressions.
+        // The tests are performed against Regex.Replace(), which generates the expected result.
+
+        public static IEnumerable<object[]> ReplaceAll_RegexCompliance_TestData()
+        {
+            // Numbered group references.
+            yield return new object[] { "red:123", @"(\w+):(\d+)", "$1" };
+            yield return new object[] { "red:123", @"(\w+):(\d+)", "$2" };
+            yield return new object[] { "red:123", @"(\w+):(\d+)", "$0" };
+            yield return new object[] { "a1b2", @"([a-z])(\d)", "$2$1" };
+            yield return new object[] { "a1b2", @"([a-z])(\d)", "$1$2$1" };
+            yield return new object[] { "one-two", @"(\w+)-(\w+)", "$2/$1/$0" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$3$2$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$0:$1:$2:$3" };
+            yield return new object[] { "x=42", @"(\w+)=(\d+)", "[$1][$2]" };
+            yield return new object[] { "x=42", @"(\w+)=(\d+)", "$2$2$1$1" };
+            yield return new object[] { "a1b22", @"([a-z])(\d+)", "$2-$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$1$2$3$0" };
+
+            // Braced numeric group references.
+            yield return new object[] { "abc", @"(a)(b)(c)", "${1}" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${2}${1}${3}" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${0}-${1}-${2}-${3}" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${1}1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${2}2" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${3}3" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${01}" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${0001}" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${00}" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${000}" };
+
+            // Multi-digit numbered group references and greedy digit consumption.
+            yield return new object[] { "abcdefghij", @"(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)", "$10" };
+            yield return new object[] { "abcdefghij", @"(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)", "$1$10" };
+            yield return new object[] { "abcdefghij", @"(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)", "$10$1" };
+            yield return new object[] { "abcdefghij", @"(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)", "${10}" };
+            yield return new object[] { "abcdefghijkl", @"(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)(l)", "$11$12" };
+            yield return new object[] { "abcdefghijkl", @"(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)(l)", "${11}${12}" };
+            yield return new object[] { "abcdefghijkl", @"(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)(l)", "$12$1" };
+            yield return new object[] { "abcdefghijkl", @"(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)(l)", "$1${12}" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$123" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$0001" };
+
+            // Numbered group references with adjacent literal characters.
+            yield return new object[] { "abc", @"(a)(b)(c)", "$1x" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "x$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$1_x" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "[$1]" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$1-$2-$3!" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "before$1middle$2after$3" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$1${2}3" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${1}23" };
+
+            // Named group references.
+            yield return new object[] { "John Smith", @"(?<first>\w+) (?<last>\w+)", "${first}" };
+            yield return new object[] { "John Smith", @"(?<first>\w+) (?<last>\w+)", "${last}" };
+            yield return new object[] { "John Smith", @"(?<first>\w+) (?<last>\w+)", "${last}, ${first}" };
+            yield return new object[] { "John Smith", @"(?<first>\w+) (?<last>\w+)", "${first}${last}" };
+            yield return new object[] { "a=1;b=2", @"(?<key>[a-z])=(?<value>\d)", "${key}:${value}" };
+            yield return new object[] { "a=1;b=2", @"(?<key>[a-z])=(?<value>\d)", "${value}${key}" };
+            yield return new object[] { "abc", @"(?<part_1>a)(?<part_2>b)(?<part_3>c)", "${part_3}${part_1}${part_2}" };
+            yield return new object[] { "abc", @"(?<UPPER>a)(?<lower>b)(?<mixed>c)", "${UPPER}-${lower}-${mixed}" };
+            yield return new object[] { "abc", @"(?<first>a)(?<second>b)(?<third>c)", "${first}${second}${third}${first}" };
+            yield return new object[] { "abc", @"(?<first>a)(?<second>b)(?<third>c)", "${third}${second}${first}" };
+
+            // Numbering when named and unnamed groups are mixed.
+            // .NET numbers unnamed groups first, then named groups.
+            yield return new object[] { "ABC", @"(?<namedA>A)(B)(?<namedC>C)", "$1-$2-$3" };
+            yield return new object[] { "ABC", @"(?<namedA>A)(B)(?<namedC>C)", "${namedA}-${namedC}" };
+            yield return new object[] { "ABC", @"(?<namedA>A)(B)(?<namedC>C)", "$1-${namedA}-$2-${namedC}" };
+            yield return new object[] { "ABC", @"(A)(?<namedB>B)(C)", "$1-$2-$3" };
+            yield return new object[] { "ABC", @"(A)(?<namedB>B)(C)", "${namedB}-$1-$2-$3" };
+            yield return new object[] { "ABC", @"(?<namedA>A)(?<namedB>B)(C)", "$1-$2-$3" };
+            yield return new object[] { "ABC", @"(?<namedA>A)(?<namedB>B)(C)", "${namedA}-${namedB}-$1" };
+            yield return new object[] { "ABC", @"(A)(?<namedB>B)(?<namedC>C)", "$1-$2-$3" };
+            yield return new object[] { "ABC", @"(A)(?<namedB>B)(?<namedC>C)", "${namedB}-${namedC}-$1" };
+            yield return new object[] { "ABC", @"(?<namedA>A)(B)(C)", "$1-$2-${namedA}" };
+
+            // Undefined and invalid numbered references remain literal.
+            yield return new object[] { "abc", @"(a)(b)(c)", "$4" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$9" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$99" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$123" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${4}" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${99}" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${missing}" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${not_a_group}" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$4-$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${missing}-$1" };
+
+            // $$ - literal dollar sign.
+            yield return new object[] { "abc", @"(a)(b)(c)", "$$" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$$$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$$-$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$1-$$" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$$$$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$$${1}" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "cost:$$$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$$${2}$$" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$1$$$2" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$$$0$$" };
+
+            // $& - entire match.
+            yield return new object[] { "abc123def", @"(\d+)", "[$&]" };
+            yield return new object[] { "abc123def", @"(\d+)", "$&-$1" };
+            yield return new object[] { "abc123def", @"(\d+)", "$1-$&" };
+            yield return new object[] { "a1b22c333", @"(\d+)", "<$&:$1>" };
+            yield return new object[] { "one two three", @"(\w+)", "[$&]" };
+            yield return new object[] { "one two three", @"(\w+)", "$&$&" };
+            yield return new object[] { "abc", @"(b)", "left$&right" };
+            yield return new object[] { "abc", @"(b)", "$0|$&|$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$&$1$2$3" };
+            yield return new object[] { "a1b2", @"(\d)", "[$&][$&]" };
+
+            // $` and $' - original input text before and after each match.
+            yield return new object[] { "aa1bb2cc", @"(\d)", "<$`>" };
+            yield return new object[] { "aa1bb2cc", @"(\d)", "<$'>" };
+            yield return new object[] { "aa1bb2cc", @"(\d)", "<$`|$'>" };
+            yield return new object[] { "aa11bb22cc", @"(\d+)", "$`-$1" };
+            yield return new object[] { "aa11bb22cc", @"(\d+)", "$1-$'" };
+            yield return new object[] { "a1b2c3", @"(\d)", "$`[$1]$'" };
+            yield return new object[] { "a1b2c3", @"(\d)", "$`$`" };
+            yield return new object[] { "a1b2c3", @"(\d)", "$'$'" };
+            yield return new object[] { "abc123def", @"(\d+)", "prefix:$` match:$1 suffix:$'" };
+            yield return new object[] { "abc123def456ghi", @"(\d+)", "$`<$1>$'" };
+
+            // $+ - last captured group.
+            yield return new object[] { "one-two", @"(\w+)-(\w+)", "$+" };
+            yield return new object[] { "one-two-three", @"(\w+)-(\w+)-(\w+)", "$+" };
+            yield return new object[] { "a1b22", @"([a-z])(\d+)", "$+" };
+            yield return new object[] { "a1b22", @"([a-z])(\d+)", "$1$+" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$+" };
+            yield return new object[] { "ac", @"(a)(b*)(c)", "$+" };
+            yield return new object[] { "ac", @"(a)(b)?(c)", "$+" };
+            yield return new object[] { "ab", @"(a)(b)(c)?", "$+" };
+            yield return new object[] { "ABC", @"(?<namedA>A)(B)(?<namedC>C)", "$+" };
+            yield return new object[] { "ABC", @"(?<namedA>A)(B)(?<namedC>C)", "$1-$+" };
+
+            // $_ - entire original input.
+            yield return new object[] { "a1b2", @"(\d)", "$_" };
+            yield return new object[] { "a1b2", @"(\d)", "[$1|$_]" };
+            yield return new object[] { "abc123def", @"(\d+)", "$_$1" };
+            yield return new object[] { "abc123def", @"(\d+)", "$1$_" };
+            yield return new object[] { "a1b2c3", @"(\d)", "<$_>" };
+            yield return new object[] { "a1b2c3", @"(\d)", "$_$`" };
+            yield return new object[] { "a1b2c3", @"(\d)", "$'$$_" };
+            yield return new object[] { "one two", @"(\w+)", "${1}:$_" };
+            yield return new object[] { "one two", @"(\w+)", "$_[$1]" };
+            yield return new object[] { "x=1;y=2", @"(\d)", "$_$1" };
+
+            // Unrecognized and incomplete substitution sequences.
+            yield return new object[] { "abc", @"(a)(b)(c)", "$x" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$z$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$-$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$ $1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$:$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$$1$" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${1x}" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${}" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${missing" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${missing}-$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$x${1}$y" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$!$@#$1" };
+
+            // Backslashes are literal in replacement patterns.
+            yield return new object[] { "abc", @"(a)(b)(c)", @"\n$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", @"\t$2" };
+            yield return new object[] { "abc", @"(a)(b)(c)", @"\r\n$3" };
+            yield return new object[] { "abc", @"(a)(b)(c)", @"\\$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", @"\u0041$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", @"\x41$2" };
+            yield return new object[] { "abc", @"(a)(b)(c)", @"\d$3" };
+            yield return new object[] { "abc", @"(a)(b)(c)", @"\$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", @"\\$$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", @"\q${2}" };
+
+            // Combined substitutions and multiple matches.
+            yield return new object[] { "a1b22c333", @"(\d+)", "$&[$1]$$" };
+            yield return new object[] { "a1b22c333", @"(\d+)", "$`<$1>$'" };
+            yield return new object[] { "a1b22c333", @"(\d+)", "$_:$1:$+" };
+            yield return new object[] { "a1b22c333", @"([a-z])(\d+)", "$2-$1-$0" };
+            yield return new object[] { "a1b22c333", @"([a-z])(\d+)", "$$${2}$$" };
+            yield return new object[] { "a1b22c333", @"(?<letter>[a-z])(?<digits>\d+)", "${letter}:${digits}:$&" };
+            yield return new object[] { "a1b22c333", @"(?<letter>[a-z])(?<digits>\d+)", "$_${letter}${digits}" };
+            yield return new object[] { "a1b22c333", @"(?<letter>[a-z])(?<digits>\d+)", "$`-${letter}-$'-" };
+            yield return new object[] { "x=1;y=22;z=333", @"(?<key>[a-z])=(?<value>\d+)", "${key}[$&]${value}" };
+            yield return new object[] { "x=1;y=22;z=333", @"(?<key>[a-z])=(?<value>\d+)", "$$${key}=$${value}" };
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_RegexCompliance_TestData))]
+        public void ReplaceAll_String_RegexCompliance(string value, string pattern, string replacement)
+        {
+            string expected = Regex.Replace(value, pattern, replacement);
+
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+            builder.ReplaceAll(pattern, replacement);
+
+            Assert.Equal(expected, builder.ToString());
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_RegexCompliance_TestData))]
+        public void ReplaceAll_Regex_RegexCompliance(string value, string pattern, string replacement)
+        {
+            Regex regex = new Regex(pattern);
+            string expected = regex.Replace(value, replacement);
+
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+            builder.ReplaceAll(regex, replacement);
+
+            Assert.Equal(expected, builder.ToString());
+        }
+
+        public static IEnumerable<object[]> ReplaceAll_Regex_RightToLeft_Compliance_TestData()
+        {
+            // Numbered and named groups.
+            yield return new object[] { "aa1bb22cc333", @"(\d+)", "[$1]" };
+            yield return new object[] { "ab12cd34ef", @"([a-z]+)(\d+)", "$2:$1" };
+            yield return new object[] { "one-two-three", @"(\w+)", "${1}" };
+            yield return new object[] { "one-two-three", @"(?<word>\w+)", "${word}" };
+            yield return new object[] { "a1b22c333", @"(?<letter>[a-z])(?<digits>\d+)", "${digits}-${letter}" };
+
+            // Multiple references and adjacent substitutions.
+            yield return new object[] { "a1b22c333", @"([a-z])(\d+)", "$2$1$0" };
+            yield return new object[] { "a1b22c333", @"([a-z])(\d+)", "$1$2$1$2" };
+            yield return new object[] { "a1b22c333", @"([a-z])(\d+)", "$$${2}$$" };
+
+            // Entire match and original input context.
+            yield return new object[] { "aa1bb22cc333", @"(\d+)", "<$&>" };
+            yield return new object[] { "aa1bb22cc333", @"(\d+)", "$`[$1]$'" };
+            yield return new object[] { "aa1bb22cc333", @"(\d+)", "$1|$`|$'" };
+            yield return new object[] { "aa1bb22cc333", @"(\d+)", "$_" };
+
+            // Last captured group.
+            yield return new object[] { "a1b22c333", @"([a-z])(\d+)", "$+" };
+            yield return new object[] { "one-two-three", @"(\w+)-(\w+)", "$+" };
+            yield return new object[] { "ABC", @"(?<namedA>A)(B)(?<namedC>C)", "$+" };
+
+            // Unmatched and empty captures.
+            yield return new object[] { "a1b22c", @"([a-z])(\d+)([a-z])?", "$1-$2-$3-$+" };
+            yield return new object[] { "ac", @"(a)(b*)(c)", "$1<$2>$3-$+" };
+
+            // Zero-length matches and captures.
+            yield return new object[] { "abc", @"(?=(\w))", "[$0:$1]" };
+            yield return new object[] { "abc", @"(?=(\w))", "$`<$1>$'" };
+
+            // Undefined references and malformed substitutions.
+            yield return new object[] { "a1b22c333", @"(\d+)", "$9-$1-${missing}" };
+            yield return new object[] { "a1b22c333", @"(\d+)", "${1x}-$1" };
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_Regex_RightToLeft_Compliance_TestData))]
+        public void ReplaceAll_Regex_RightToLeft_RegexCompliance(string value,string pattern, string replacement)
+        {
+            Regex regex = new Regex(pattern, RegexOptions.RightToLeft);
+            string expected = regex.Replace(value, replacement);
+
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+            builder.ReplaceAll(regex, replacement);
+
+            Assert.Equal(expected, builder.ToString());
+        }
     }
 }
