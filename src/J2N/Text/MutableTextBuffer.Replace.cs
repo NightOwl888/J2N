@@ -1375,6 +1375,7 @@ namespace J2N.Text
                         source,
                         match,
                         groupMetadata,
+                        (pattern.Options & RegexOptions.ECMAScript) != 0,
                         startIndex,
                         rangeEnd,
                         replaceCount))
@@ -1634,6 +1635,7 @@ namespace J2N.Text
             ReadOnlySpan<char> source,
             Match match,
             RegexGroupMetadata groupMetadata,
+            bool isEcmaScript,
             int startIndex,
             int rangeEnd,
             int replaceCount)
@@ -1651,7 +1653,8 @@ namespace J2N.Text
                 replacement,
                 source,
                 match,
-                groupMetadata);
+                groupMetadata,
+                isEcmaScript);
 
             int replacementLength = replacementBuilder.Length - replacementIndex;
 
@@ -1669,7 +1672,8 @@ namespace J2N.Text
             ReadOnlySpan<char> replacement,
             ReadOnlySpan<char> source,
             Match match,
-            RegexGroupMetadata groupMetadata)
+            RegexGroupMetadata groupMetadata,
+            bool isEcmaScript)
         {
             int position = 0;
 
@@ -1789,43 +1793,87 @@ namespace J2N.Text
                         {
                             if ((uint)(substitution - '0') <= 9)
                             {
-                                // $number - all consecutive digits form one group number.
-                                int groupNumber = 0;
-                                bool overflow = false;
-
-                                while (position < replacement.Length)
+                                if (isEcmaScript)
                                 {
-                                    char digit = replacement[position];
+                                    int digitsStart = position;
+                                    int groupNumber = 0;
+                                    int lastValidGroupNumber = -1;
+                                    int lastValidPosition = digitsStart;
 
-                                    if ((uint)(digit - '0') > 9)
-                                        break;
-
-                                    int digitValue = digit - '0';
-
-                                    if (groupNumber > (int.MaxValue - digitValue) / 10)
+                                    while (position < replacement.Length)
                                     {
-                                        overflow = true;
+                                        char digit = replacement[position];
+
+                                        if ((uint)(digit - '0') > 9)
+                                            break;
+
+                                        groupNumber = groupNumber * 10 + (digit - '0');
+                                        position++;
+
+                                        if (groupMetadata.ContainsGroupNumber(groupNumber))
+                                        {
+                                            lastValidGroupNumber = groupNumber;
+                                            lastValidPosition = position;
+                                        }
                                     }
-                                    else if (!overflow)
+
+                                    if (lastValidGroupNumber >= 0)
                                     {
-                                        groupNumber = groupNumber * 10 + digitValue;
+                                        position = lastValidPosition;
+
+                                        Group group = match.Groups[lastValidGroupNumber];
+
+                                        if (group.Success)
+                                            replacementBuilder.Append(source.Slice(group.Index, group.Length));
                                     }
-
-                                    position++;
-                                }
-
-                                if (!overflow && groupMetadata.ContainsGroupNumber(groupNumber))
-                                {
-                                    Group group = match.Groups[groupNumber];
-
-                                    if (group.Success)
-                                        replacementBuilder.Append(source.Slice(group.Index, group.Length));
+                                    else
+                                    {
+                                        // No valid group number: preserve the dollar sign literally.
+                                        // Leave the digits for the next iteration.
+                                        replacementBuilder.Append('$');
+                                        position = digitsStart;
+                                    }
                                 }
                                 else
                                 {
-                                    // An undefined or overflowing group number is literal.
-                                    replacementBuilder.Append(
-                                        replacement.Slice(specialIndex, position - specialIndex));
+                                    // Ordinary mode: all consecutive digits form one group number.
+                                    int groupNumber = 0;
+                                    bool overflow = false;
+
+                                    while (position < replacement.Length)
+                                    {
+                                        char digit = replacement[position];
+
+                                        if ((uint)(digit - '0') > 9)
+                                            break;
+
+                                        int digitValue = digit - '0';
+
+                                        if (groupNumber > (int.MaxValue - digitValue) / 10)
+                                        {
+                                            overflow = true;
+                                        }
+                                        else if (!overflow)
+                                        {
+                                            groupNumber = groupNumber * 10 + digitValue;
+                                        }
+
+                                        position++;
+                                    }
+
+                                    if (!overflow && groupMetadata.ContainsGroupNumber(groupNumber))
+                                    {
+                                        Group group = match.Groups[groupNumber];
+
+                                        if (group.Success)
+                                            replacementBuilder.Append(source.Slice(group.Index, group.Length));
+                                    }
+                                    else
+                                    {
+                                        // An undefined or overflowing group number is literal.
+                                        replacementBuilder.Append(
+                                            replacement.Slice(specialIndex, position - specialIndex));
+                                    }
                                 }
                             }
                             else
