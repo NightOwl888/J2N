@@ -6,6 +6,7 @@ using J2N.Collections.Generic;
 using System;
 using System.Buffers;
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -1759,33 +1760,37 @@ namespace J2N.Text
                         {
                             // ${name} - named or numbered group.
                             int nameStart = position + 1;
-                            int closingBrace = replacement.Slice(nameStart).IndexOf('}');
+                            int nameEnd = nameStart;
 
-                            if (closingBrace < 0)
+                            // A group name consists of word characters.
+                            while (nameEnd < replacement.Length &&
+                                IsBoundaryWordChar(replacement[nameEnd]))
                             {
-                                // An incomplete substitution is literal.
-                                replacementBuilder.Append('$');
-                                break;
+                                nameEnd++;
                             }
 
-                            ReadOnlySpan<char> groupName =
-                                replacement.Slice(nameStart, closingBrace);
-
-                            if (groupMetadata.TryGetGroupNumber(groupName, out int groupNumber))
+                            // A closing brace must immediately follow the group name.
+                            if (nameEnd < replacement.Length &&
+                                replacement[nameEnd] == '}' &&
+                                groupMetadata.TryGetGroupNumber(
+                                    replacement.Slice(nameStart, nameEnd - nameStart),
+                                    out int groupNumber))
                             {
                                 Group group = match.Groups[groupNumber];
 
                                 if (group.Success)
                                     replacementBuilder.Append(source.Slice(group.Index, group.Length));
+
+                                position = nameEnd + 1;
                             }
                             else
                             {
-                                // An undefined group reference is literal.
-                                replacementBuilder.Append(
-                                    replacement.Slice(specialIndex, nameStart + closingBrace + 1 - specialIndex));
+                                // The substitution is not recognized.
+                                // Leave the opening brace and everything following it
+                                // for the next iteration, so nested substitutions are processed.
+                                replacementBuilder.Append('$');
                             }
 
-                            position = nameStart + closingBrace + 1;
                             break;
                         }
 
@@ -1887,6 +1892,49 @@ namespace J2N.Text
                 }
             }
         }
+
+        // From RegexCharClass: https://github.com/dotnet/runtime/blob/v11.0.0/src/libraries/System.Text.RegularExpressions/src/System/Text/RegularExpressions/RegexCharClass.cs
+
+        /// <summary>Determines whether a character is considered a word character for the purposes of testing a word character boundary.</summary>
+        private static bool IsBoundaryWordChar(char ch)
+        {
+            // According to UTS#18 Unicode Regular Expressions (http://www.unicode.org/reports/tr18/)
+            // RL 1.4 Simple Word Boundaries  The class of <word_character> includes all Alphabetic
+            // values from the Unicode character database, from UnicodeData.txt [UData], plus the U+200C
+            // ZERO WIDTH NON-JOINER and U+200D ZERO WIDTH JOINER.
+            const char ZeroWidthNonJoiner = '\u200C', ZeroWidthJoiner = '\u200D';
+
+            // Bitmap for whether each character 0 through 127 is in [\\w]
+            ReadOnlySpan<byte> ascii = WordCharAsciiLookup;
+
+            // If the char is ASCII, look it up in the bitmap. Otherwise, query its Unicode category.
+            int chDiv8 = ch >> 3;
+            return (uint)chDiv8 < (uint)ascii.Length ?
+                (ascii[chDiv8] & (1 << (ch & 0x7))) != 0 :
+                (IsWordCategory(CharUnicodeInfo.GetUnicodeCategory(ch)) ||
+                (ch == ZeroWidthJoiner | ch == ZeroWidthNonJoiner));
+        }
+
+        private static bool IsWordCategory(UnicodeCategory category) =>
+            (WordCategoriesMask & (1 << (int)category)) != 0;
+
+        /// <summary>16 bytes, representing the chars 0 through 127, with a 1 for a bit where that char is a word char.</summary>
+        private static ReadOnlySpan<byte> WordCharAsciiLookup =>
+        [
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0x03,
+            0xFE, 0xFF, 0xFF, 0x87, 0xFE, 0xFF, 0xFF, 0x07
+        ];
+
+        /// <summary>Mask of Unicode categories that combine to form [\\w]</summary>
+        private const int WordCategoriesMask =
+            1 << (int)UnicodeCategory.UppercaseLetter |
+            1 << (int)UnicodeCategory.LowercaseLetter |
+            1 << (int)UnicodeCategory.TitlecaseLetter |
+            1 << (int)UnicodeCategory.ModifierLetter |
+            1 << (int)UnicodeCategory.OtherLetter |
+            1 << (int)UnicodeCategory.NonSpacingMark |
+            1 << (int)UnicodeCategory.DecimalDigitNumber |
+            1 << (int)UnicodeCategory.ConnectorPunctuation;
 
         #endregion ReplaceAll (from JDK String)
 
