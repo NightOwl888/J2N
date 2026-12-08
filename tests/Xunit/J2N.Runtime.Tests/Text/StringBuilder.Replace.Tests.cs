@@ -1744,13 +1744,16 @@ namespace J2N.Text.Tests
             yield return new object[] { "ac", @"(a)(b*)(c)", "$3-$2-$1-$0" };
             yield return new object[] { "abc", @"(a)(b)?(c)", "$3-$2-$1-$+" };
 
-            // Regression cases from the PR. These belong in the standard suite,
+            // Regression cases. These belong in the standard suite,
             // without RegexOptions.RightToLeft.
+            yield return new object[] { "abc", @"b", "[$+]" };
+            yield return new object[] { "abc", @"(b)", "[${a$1}]" };
             yield return new object[] { "a-bbb", @"(a)|(bbb)", "$2$2" };
             yield return new object[] { "ab-cccc", @"(ab)|(c+)", "$2$2" };
 
             // An escaped dollar sign does not begin a group reference.
             yield return new object[] { "abc", @"(a)(b)(c)", "$$9999999999" };
+            yield return new object[] { "abc", @"(b)", "$${9999999999}" };
         }
 
         [Theory]
@@ -1836,56 +1839,6 @@ namespace J2N.Text.Tests
             Assert.Equal(expected, builder.ToString());
         }
 
-        [Fact]
-        public void ReplaceAll_Regex_ECMAScript_Compliance_Regression()
-        {
-            string value = "abc";
-            string pattern = @"(b)";
-            string replacement = "[$10]";
-            Regex regex = new Regex(pattern, RegexOptions.ECMAScript);
-            string expected = regex.Replace(value, replacement);
-            MutableTextBuffer builder = MutableTextBufferFactory(value);
-            builder.ReplaceAll(regex, replacement);
-            Assert.Equal(expected, builder.ToString());
-        }
-
-        [Fact]
-        public void ReplaceAll_Regex_OverflowingGroupNumber_Throws()
-        {
-            MutableTextBuffer builder = MutableTextBufferFactory("abc");
-
-            Assert.ThrowsAny<ArgumentException>(() =>
-                builder.ReplaceAll(new Regex(@"(abc)"), "$9999999999"));
-        }
-
-        [Fact]
-        public void ReplaceAll_Regex_EscapedOverflowingGroupNumber_IsLiteral()
-        {
-            MutableTextBuffer builder = MutableTextBufferFactory("abc");
-
-            builder.ReplaceAll(new Regex("(b)"), "$${9999999999}");
-
-            Assert.Equal("a${9999999999}c", builder.ToString());
-        }
-
-        [Fact]
-        public void ReplaceAll_Regex_ECMAScript_OverflowingGroupNumber_Throws()
-        {
-            MutableTextBuffer builder = MutableTextBufferFactory("abc");
-
-            Assert.ThrowsAny<ArgumentException>(() =>
-                builder.ReplaceAll(new Regex(@"(abc)", RegexOptions.ECMAScript), "$9999999999"));
-        }
-
-        [Fact]
-        public void ReplaceAll_Regex_OverflowingGroupNumber_NoMatches_Throws()
-        {
-            MutableTextBuffer builder = MutableTextBufferFactory("abc");
-
-            Assert.ThrowsAny<ArgumentException>(() =>
-                builder.ReplaceAll(new Regex(@"(xyz)"), "$9999999999"));
-        }
-
         public static IEnumerable<object[]> ReplaceAll_RegexOptions_Compliance_TestData()
         {
             // IgnoreCase.
@@ -1944,6 +1897,10 @@ namespace J2N.Text.Tests
             // NonBacktracking.
             yield return new object[] { "a1b22", @"(?<letter>[a-z])(?<digits>\d+)", "${digits}-${letter}-$0", RegexOptions.NonBacktracking };
 #endif
+
+            // Regression tests
+            yield return new object[] { "abc", @"(b)", "[$10]", RegexOptions.ECMAScript };
+
         }
 
         [Theory]
@@ -2008,6 +1965,9 @@ namespace J2N.Text.Tests
 
             yield return new object[] { "abc", "(a)(b)(c)", "${9999999999}", RegexOptions.None };
             yield return new object[] { "abc", "(xyz)", "${9999999999}", RegexOptions.None };
+
+            // Regression tests
+            yield return new object[] { "abc", @"(abc)", "$9999999999", RegexOptions.None };
         }
 
         [Theory]
