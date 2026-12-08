@@ -6,6 +6,7 @@ using J2N.Collections.Generic;
 using System;
 using System.Buffers;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -1374,9 +1375,9 @@ namespace J2N.Text
                         ref replacementBuilder,
                         replacement,
                         source,
+                        pattern.Options,
                         match,
                         groupMetadata,
-                        (pattern.Options & RegexOptions.ECMAScript) != 0,
                         startIndex,
                         rangeEnd,
                         replaceCount))
@@ -1386,7 +1387,12 @@ namespace J2N.Text
                 }
 
                 if (replacements.Length == 0)
+                {
+                    if (ContainsOverflowingGroupNumber(replacement))
+                        ThrowInvalidGroupNumber(replacement, pattern.Options);
+
                     return;
+                }
 
                 // MatchCollection enumerates right-to-left for a RightToLeft regex.
                 // Restore ascending source-index order without moving replacement text.
@@ -1631,9 +1637,9 @@ namespace J2N.Text
             ref ValueStringBuilder replacementBuilder,
             ReadOnlySpan<char> replacement,
             ReadOnlySpan<char> source,
+            RegexOptions options,
             Match match,
             RegexGroupMetadata groupMetadata,
-            bool isEcmaScript,
             int startIndex,
             int rangeEnd,
             int replaceCount)
@@ -1650,9 +1656,9 @@ namespace J2N.Text
                 ref replacementBuilder,
                 replacement,
                 source,
+                options,
                 match,
-                groupMetadata,
-                isEcmaScript);
+                groupMetadata);
 
             int replacementLength = replacementBuilder.Length - replacementIndex;
 
@@ -1669,10 +1675,11 @@ namespace J2N.Text
             ref ValueStringBuilder replacementBuilder,
             ReadOnlySpan<char> replacement,
             ReadOnlySpan<char> source,
+            RegexOptions options,
             Match match,
-            RegexGroupMetadata groupMetadata,
-            bool isEcmaScript)
+            RegexGroupMetadata groupMetadata)
         {
+            bool isECMAScript = (options & RegexOptions.ECMAScript) != 0;
             int position = 0;
 
             while (position < replacement.Length)
@@ -1795,31 +1802,23 @@ namespace J2N.Text
                         {
                             if ((uint)(substitution - '0') <= 9)
                             {
-                                if (isEcmaScript)
+                                if (isECMAScript)
                                 {
                                     int digitsStart = position;
-                                    int groupNumber = 0;
-                                    int lastValidGroupNumber = -1;
-                                    int lastValidPosition = digitsStart;
 
-                                    while (position < replacement.Length)
+                                    ParseGroupNumber(
+                                        replacement,
+                                        ref position,
+                                        groupMetadata,
+                                        out bool overflow,
+                                        out int lastValidGroupNumber,
+                                        out int lastValidPosition);
+
+                                    if (overflow)
                                     {
-                                        char digit = replacement[position];
-
-                                        if ((uint)(digit - '0') > 9)
-                                            break;
-
-                                        groupNumber = groupNumber * 10 + (digit - '0');
-                                        position++;
-
-                                        if (groupMetadata.ContainsGroupNumber(groupNumber))
-                                        {
-                                            lastValidGroupNumber = groupNumber;
-                                            lastValidPosition = position;
-                                        }
+                                        ThrowInvalidGroupNumber(replacement, options);
                                     }
-
-                                    if (lastValidGroupNumber >= 0)
+                                    else if (lastValidGroupNumber >= 0)
                                     {
                                         position = lastValidPosition;
 
@@ -1839,35 +1838,17 @@ namespace J2N.Text
                                 else
                                 {
                                     // Ordinary mode: all consecutive digits form one group number.
-                                    int groupNumber = 0;
-                                    bool overflow = false;
-
-                                    while (position < replacement.Length)
-                                    {
-                                        char digit = replacement[position];
-
-                                        if ((uint)(digit - '0') > 9)
-                                            break;
-
-                                        int digitValue = digit - '0';
-
-                                        if (groupNumber > (int.MaxValue - digitValue) / 10)
-                                        {
-                                            overflow = true;
-                                        }
-                                        else if (!overflow)
-                                        {
-                                            groupNumber = groupNumber * 10 + digitValue;
-                                        }
-
-                                        position++;
-                                    }
+                                    int groupNumber = ParseGroupNumber(
+                                        replacement,
+                                        ref position,
+                                        null,
+                                        out bool overflow,
+                                        out _,
+                                        out _);
 
                                     if (overflow)
                                     {
-                                        // Use Regex.Replace to handle the overflow case, which will throw an exception if the group number is too large.
-                                        Regex.Replace(string.Empty, string.Empty, replacement.ToString());
-                                        return;
+                                        ThrowInvalidGroupNumber(replacement, options);
                                     }
                                     else if (groupMetadata.ContainsGroupNumber(groupNumber))
                                     {
@@ -1894,6 +1875,116 @@ namespace J2N.Text
                         }
                 }
             }
+        }
+
+        private static bool ContainsOverflowingGroupNumber(ReadOnlySpan<char> replacement)
+        {
+            int position = 0;
+
+            while (position < replacement.Length)
+            {
+                int dollarIndex = replacement.Slice(position).IndexOf('$');
+
+                if (dollarIndex < 0)
+                    return false;
+
+                position += dollarIndex + 1;
+
+                if (position >= replacement.Length)
+                    return false;
+
+                char next = replacement[position];
+
+                if (next == '$')
+                {
+                    position++;
+                }
+                else if (next == '{')
+                {
+                    // Braced references are group names, not numeric references.
+                    int closingBrace = replacement.Slice(position + 1).IndexOf('}');
+
+                    if (closingBrace < 0)
+                        return false;
+
+                    position += closingBrace + 2;
+                }
+                else if ((uint)(next - '0') <= 9)
+                {
+                    ParseGroupNumber(
+                        replacement,
+                        ref position,
+                        null,
+                        out bool overflow,
+                        out _,
+                        out _);
+
+                    if (overflow)
+                        return true;
+                }
+                else
+                {
+                    position++;
+                }
+            }
+
+            return false;
+        }
+
+        private static int ParseGroupNumber(
+            ReadOnlySpan<char> replacement,
+            ref int position,
+            RegexGroupMetadata? groupMetadata,
+            out bool overflow,
+            out int lastValidGroupNumber,
+            out int lastValidPosition)
+        {
+            int groupNumber = 0;
+            int digitsStart = position;
+
+            overflow = false;
+            lastValidGroupNumber = -1;
+            lastValidPosition = digitsStart;
+
+            while (position < replacement.Length)
+            {
+                char digit = replacement[position];
+
+                if ((uint)(digit - '0') > 9)
+                    break;
+
+                int digitValue = digit - '0';
+
+                if (groupNumber > (int.MaxValue - digitValue) / 10)
+                {
+                    overflow = true;
+                }
+                else if (!overflow)
+                {
+                    groupNumber = groupNumber * 10 + digitValue;
+
+                    if (groupMetadata is not null &&
+                        groupMetadata.ContainsGroupNumber(groupNumber))
+                    {
+                        lastValidGroupNumber = groupNumber;
+                        lastValidPosition = position + 1;
+                    }
+                }
+
+                position++;
+            }
+
+            return groupNumber;
+        }
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void ThrowInvalidGroupNumber(ReadOnlySpan<char> replacement, RegexOptions options)
+        {
+            Regex.Replace( string.Empty,string.Empty, replacement.ToString(), options);
+
+            // The framework should always reject the overflowing group number.
+            throw new InvalidOperationException("The Regex replacement parser did not reject an overflowing group number.");
         }
 
         // From RegexCharClass: https://github.com/dotnet/runtime/blob/v11.0.0/src/libraries/System.Text.RegularExpressions/src/System/Text/RegularExpressions/RegexCharClass.cs

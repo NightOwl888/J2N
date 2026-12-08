@@ -1826,5 +1826,23 @@ namespace J2N.Text.Tests
 
             Assert.Equal("a${9999999999}c", builder.ToString());
         }
+
+        [Fact]
+        public void ReplaceAll_Regex_ECMAScript_OverflowingGroupNumber_Throws()
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory("abc");
+
+            Assert.ThrowsAny<ArgumentException>(() =>
+                builder.ReplaceAll(new Regex(@"(abc)", RegexOptions.ECMAScript), "$9999999999"));
+        }
+
+        [Fact]
+        public void ReplaceAll_Regex_OverflowingGroupNumber_NoMatches_Throws()
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory("abc");
+
+            Assert.ThrowsAny<ArgumentException>(() =>
+                builder.ReplaceAll(new Regex(@"(xyz)"), "$9999999999"));
+        }
     }
 }
