@@ -829,6 +829,12 @@ namespace J2N
             throw new ArgumentOutOfRangeException(paramName, SR.ArgumentOutOfRange_NeedNonNegNum);
         }
 
+        [DoesNotReturn]
+        internal static void ThrowArgumentOutOfRangeException_NeedNonNegNum<T>(T originalValue, ExceptionArgument argument)
+        {
+            throw new ArgumentOutOfRangeException(GetArgumentName(argument), SR.ArgumentOutOfRange_NeedNonNegNum);
+        }
+
         //[DoesNotReturn]
         //internal static void ArgumentOutOfRangeException_Enum_Value()
         //{
@@ -1200,6 +1206,8 @@ namespace J2N
                     return "output";
                 case ExceptionArgument.owner:
                     return "owner";
+                case ExceptionArgument.pattern:
+                    return "pattern";
                 case ExceptionArgument.position:
                     return "position";
                 case ExceptionArgument.position1:
@@ -1220,6 +1228,8 @@ namespace J2N
                     return "reader";
                 case ExceptionArgument.repeatCount:
                     return "repeatCount";
+                case ExceptionArgument.replaceCount:
+                    return "replaceCount";
                 case ExceptionArgument.requiredLength:
                     return "requiredLength";
                 case ExceptionArgument.s:
@@ -1747,6 +1757,7 @@ namespace J2N
         other,
         output,
         owner,
+        pattern,
         position,
         position1,
         position2,
@@ -1757,6 +1768,7 @@ namespace J2N
         random,
         reader,
         repeatCount,
+        replaceCount,
         requiredLength,
         s,
         seq,

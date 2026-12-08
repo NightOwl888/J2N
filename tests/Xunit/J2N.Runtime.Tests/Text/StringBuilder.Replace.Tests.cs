@@ -3,11 +3,14 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using J2N.Buffers;
+using J2N.TestUtilities;
 using J2N.TestUtilities.Xunit;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using Xunit;
 
 namespace J2N.Text.Tests
@@ -918,6 +921,1090 @@ namespace J2N.Text.Tests
             // resulting in corruption like "SS-------------\0\0".
             // With the fix (re-deriving the span after MakeRoom), it should be "SS-------------SS"
             Assert.Equal("SS-------------SS", builder.ToString());
+        }
+
+
+        public static IEnumerable<object[]> ReplaceAll_TestData()
+        {
+            yield return new object[] { "abc123def456", @"\d+", "#", "abc#def#" };
+            yield return new object[] { "cat  dog\tbird", @"\s+", "_", "cat_dog_bird" };
+            yield return new object[] { "a1b2c3", @"[0-9]", "x", "axbxcx" };
+            yield return new object[] { "ab-12_cd", @"[^a-z]+", "X", "abXcd" };
+
+            // Lookbehind and lookahead.
+            yield return new object[] { "foobarbaz foobarx", @"(?<=foo)bar(?=baz)", "X", "fooXbaz foobarx" };
+
+            // Zero-length match.
+            yield return new object[] { "abc", @"(?=b)", "_", "a_bc" };
+
+
+            // CAPTURING GROUPS
+
+            // Literal replacement text.
+            yield return new object[] { "abc123def", @"\d+", "number", "abcnumberdef" };
+
+            // Group zero is the entire match.
+            yield return new object[] { "abc123def", @"(\d+)", "[$0]", "abc[123]def" };
+
+            // Numbered capture groups.
+            yield return new object[] { "John Smith", @"(\w+) (\w+)", "$2, $1", "Smith, John" };
+
+            // Named capture groups.
+            yield return new object[] { "John Smith", @"(?<first>\w+) (?<last>\w+)", "${last}, ${first}", "Smith, John" };
+
+            // Single-digit group references.
+            yield return new object[] { "ab12cd", @"([a-z]+)(\d+)", "$1-$2", "ab-12cd" };
+
+            // All digits following '$' form one group number.
+            // Since group 12 does not exist, the entire substitution is literal.
+            yield return new object[] { "abc", @"(a)(b)(c)", "$12", "$12" };
+
+            // A numeric reference can consume multiple digits when that group exists.
+            yield return new object[] { "abcdefghij", @"(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)", "$10$1", "ja" };
+
+            // A backslash is literal; an undefined group reference remains literal.
+            yield return new object[] { "abc123", @"\d+", @"\$1", @"abc\$1" };
+
+            // Backslashes are literal, not escape sequences.
+            yield return new object[] { "abc123", @"\d+", "\\", "abc\\" };
+
+            // A backslash does not escape a dollar sign or prevent substitution.
+            yield return new object[] { "abc123", @"(\d+)", @"\$1", @"abc\123" };
+
+            // A literal dollar sign is represented by $$, not \$.
+            yield return new object[] { "abc123", @"(\d+)", @"\$$1", @"abc\$1" };
+
+            // Unmatched optional capture groups expand to empty text.
+            yield return new object[] { "abc", @"(a)(b)?(c)", "$1$2$3", "abc" };
+
+            // Repeated matches with captures.
+            yield return new object[] { "a1b22c333", @"(\d+)", "[$1]", "a[1]b[22]c[333]" };
+
+            // Empty capture groups.
+            yield return new object[] { "ac", @"(a)(b*)(c)", "$1<$2>$3", "a<>c" };
+
+            // Zero-length matches with group zero.
+            yield return new object[] { "abc", @"(?=(b))", "[$0:$1]", "a[:b]bc" };
+
+            // MUTATION DIRECTION AND BUFFER SIZE CHANGES
+
+            // Every replacement shrinks the buffer.
+            yield return new object[] { "a111b222c333", @"(\d+)", "x", "axbxcx" };
+
+            // Every replacement expands the buffer.
+            yield return new object[] { "a1b2c3", @"(\d)", "LONG", "aLONGbLONGcLONG" };
+
+            // Mixed deltas; left-to-right mutation is safe.
+            yield return new object[] { "a111b2c333", @"(\d+)", "$1", "a111b2c333" };
+
+            // An early expansion followed by a larger contraction.
+            yield return new object[] { "a1b222222c", @"(\d+)", "LONG", "aLONGbLONGc" };
+
+            // An early contraction followed by a larger expansion.
+            yield return new object[] { "a222222b1c", @"(\d+)", "LONG", "aLONGbLONGc" };
+
+            // Alternating expansion and contraction.
+            yield return new object[] { "a1b222222c3d4444444", @"(\d+)", "LONG", "aLONGbLONGcLONGdLONG" };
+
+            // Zero-length matches insert text without consuming source characters.
+            yield return new object[] { "abc", @"(?=.)", "_", "_a_b_c" };
+
+            // Zero-length matches at the end of the input.
+            yield return new object[] { "abc", @"$", "_", "abc_" };
+
+            // EDGE CASES
+
+            // Empty input.
+            yield return new object[] { "", @"\d+", "#", "" };
+
+            // No matches.
+            yield return new object[] { "abcdef", @"\d+", "#", "abcdef" };
+            yield return new object[] { "abcdef", @"\d+", "$", "abcdef" };
+
+            // Empty replacement removes every match.
+            yield return new object[] { "a1b22c333", @"\d+", "", "abc" };
+
+            // Entire input is replaced.
+            yield return new object[] { "abc", ".+", "X", "X" };
+
+            // Entire input is removed.
+            yield return new object[] { "abc", ".+", "", "" };
+
+            // A greedy match followed by a zero-length match at the end.
+            yield return new object[] { "abc", ".*", "X", "XX" };
+
+            // A greedy match followed by a zero-length match at the end, both removed.
+            yield return new object[] { "abc", ".*", "", "" };
+
+            // Empty pattern matches at every position.
+            yield return new object[] { "abc", "", "_", "_a_b_c_" };
+
+            // A literal dollar sign.
+            yield return new object[] { "abc123def", @"\d+", "$$", "abc$def" };
+
+            // The entire match.
+            yield return new object[] { "abc123def", @"\d+", "<$&>", "abc<123>def" };
+
+            // The original input text before and after the match.
+            yield return new object[] { "a1b2", @"\d", "<$`|$'>", "a<a|b2>b<a1b|>" };
+
+            // $+ with no capturing groups produces an empty string.
+            yield return new object[] { "abc123def", @"\d+", "$+", "abc123def" };
+
+            // $+ substitutes the final capture group, not the entire match.
+            yield return new object[] { "abc123def", @"(\d+)([a-z]+)", "$+", "abcdef" };
+
+            // An unmatched final capture group makes $+ empty.
+            yield return new object[] { "abc123", @"(\d+)([a-z]+)?", "$+", "abc" };
+
+            // The entire original input.
+            yield return new object[] { "a1b2", @"\d", "$_", "aa1b2ba1b2" };
+
+            // A numbered group can be referenced with ${number}.
+            yield return new object[] { "abc", @"(a)(b)(c)", "${1}1", "a1" };
+
+            // An undefined numbered group reference remains literal.
+            yield return new object[] { "abc", @"(a)(b)(c)", "$9", "$9" };
+
+            // An undefined named group reference remains literal.
+            yield return new object[] { "abc", @"(a)(b)(c)", "${missing}", "${missing}" };
+
+            // A named group and an unnamed group use .NET group numbering.
+            yield return new object[] { "John-Smith", @"(?<first>\w+)-(\w+)", "$1-${first}", "Smith-John" };
+
+            // A repeated capture group contributes its last captured value.
+            yield return new object[] { "abc", @"(\w)+", "$1", "c" };
+
+            // A literal dollar sign followed by a group reference.
+            yield return new object[] { "123", @"(\d+)", "$$$1", "$123" };
+        }
+
+        public static IEnumerable<object[]> ReplaceAll_Range_TestData()
+        {
+            yield return new object[] { "ab12cd34ef", @"\d+", "#", 2, 6, "ab#cd#ef" };
+
+            // Matches crossing either range boundary are not replaced.
+            yield return new object[] { "ab12cd34ef", @"\d+", "#", 3, 4, "ab12cd34ef" };
+
+            // Lookbehind/lookahead must see the original text outside the range.
+            yield return new object[] { "foobarbaz", @"(?<=foo)bar(?=baz)", "X", 3, 3, "fooXbaz" };
+
+            yield return new object[] { "a1b2c3", @"[0-9]", "x", 0, 2, "axb2c3" };
+
+            // No match in the selected range.
+            yield return new object[] { "abc123", @"\d+", "#", 0, 3, "abc123" };
+
+
+            // Replacement matching.
+
+            // Capture references within the selected range.
+            yield return new object[] { "a12b34c", @"(\d+)", "[$1]", 1, 5, "a[12]b[34]c" };
+
+            // A match crossing the left boundary is excluded.
+            yield return new object[] { "ab12cd34ef", @"(\d+)", "[$1]", 3, 5, "ab12cd[34]ef" };
+
+            // A match crossing the right boundary is excluded.
+            yield return new object[] { "ab12cd34ef", @"(\d+)", "[$1]", 2, 3, "ab[12]cd34ef" };
+
+            // Lookbehind can capture text outside the selected range.
+            yield return new object[] { "foobarbaz", @"(?<=(foo))(bar)(?=baz)", "$1-$2", 3, 3, "foofoo-barbaz" };
+
+            // Lookahead can capture text outside the selected range without consuming it.
+            yield return new object[] { "foobarbaz", @"(bar)(?=(baz))", "$1-$2", 3, 3, "foobar-bazbaz" };
+
+            // A zero-length match at the range start is eligible.
+            yield return new object[] { "abc", @"(?=(b))", "[$1]", 1, 1, "a[b]bc" };
+
+            // A zero-length match at the range end is eligible.
+            yield return new object[] { "abc", @"(?=(b))", "[$1]", 0, 2, "a[b]bc" };
+
+            // No match in the selected range.
+            yield return new object[] { "abc123def", @"(\d+)", "[$1]", 0, 3, "abc123def" };
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_TestData))]
+        public void ReplaceAll_String(string value, string pattern, string newValue, string expected)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+
+            builder.ReplaceAll(pattern, newValue);
+
+            Assert.Equal(expected, builder.ToString());
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_TestData))]
+        public void ReplaceAll_Regex(string value, string pattern, string newValue, string expected)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+            Regex regex = new Regex(pattern);
+
+            builder.ReplaceAll(regex, newValue);
+
+            Assert.Equal(expected, builder.ToString());
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_Range_TestData))]
+        public void ReplaceAll_String_Int32_Int32(string value, string pattern, string newValue, int startIndex, int count, string expected)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+
+            builder.ReplaceAll(pattern, newValue, startIndex, count);
+
+            Assert.Equal(expected, builder.ToString());
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_Range_TestData))]
+        public void ReplaceAll_Regex_Int32_Int32(string value, string pattern, string newValue, int startIndex, int count, string expected)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+            Regex regex = new Regex(pattern);
+
+            builder.ReplaceAll(regex, newValue, startIndex, count);
+
+            Assert.Equal(expected, builder.ToString());
+        }
+
+
+        public static IEnumerable<object[]> ReplaceAll_ReplaceCount_TestData()
+        {
+            // Zero means unlimited.
+            yield return new object[] { "a1b2c3", @"[0-9]", "x", 0, "axbxcx" };
+
+            // Replace only the first match.
+            yield return new object[] { "a1b2c3", @"[0-9]", "x", 1, "axb2c3" };
+
+            // Replace only the first two matches.
+            yield return new object[] { "a1b2c3", @"[0-9]", "x", 2, "axbxc3" };
+
+            // A count greater than the number of matches replaces all matches.
+            yield return new object[] { "a1b2c3", @"[0-9]", "x", 10, "axbxcx" };
+
+            // The limit also applies to zero-length matches.
+            yield return new object[] { "abc", @"(?=.)", "_", 1, "_abc" };
+            yield return new object[] { "abc", @"(?=.)", "_", 2, "_a_bc" };
+
+
+            // Replacement matching.
+
+            yield return new object[] { "a1b22c333", @"(\d+)", "[$1]", 0, "a[1]b[22]c[333]" };
+            yield return new object[] { "a1b22c333", @"(\d+)", "[$1]", 1, "a[1]b22c333" };
+            yield return new object[] { "a1b22c333", @"(\d+)", "[$1]", 2, "a[1]b[22]c333" };
+
+            // Zero-length matches count toward the replacement limit.
+            yield return new object[] { "abc", @"(?=(.))", "[$1]", 1, "[a]abc" };
+            yield return new object[] { "abc", @"(?=(.))", "[$1]", 2, "[a]a[b]bc" };
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_ReplaceCount_TestData))]
+        public void ReplaceAll_String_ReplaceCount(string value, string pattern, string newValue, int replaceCount, string expected)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+
+            builder.ReplaceAll(pattern, newValue, replaceCount);
+
+            Assert.Equal(expected, builder.ToString());
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_ReplaceCount_TestData))]
+        public void ReplaceAll_Regex_ReplaceCount(string value, string pattern, string newValue, int replaceCount, string expected)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+            Regex regex = new Regex(pattern);
+
+            builder.ReplaceAll(regex, newValue, replaceCount);
+
+            Assert.Equal(expected, builder.ToString());
+        }
+
+        public static IEnumerable<object[]> ReplaceAll_Range_ReplaceCount_TestData()
+        {
+            // Zero means unlimited within the selected range.
+            yield return new object[] { "a1b2c3", @"[0-9]", "x", 1, 4, 0, "axbxc3" };
+
+            // Only the first eligible match is replaced.
+            yield return new object[] { "a1b2c3", @"[0-9]", "x", 1, 4, 1, "axb2c3" };
+
+            // Only the first eligible match is replaced, even though there are
+            // additional matches later in the selected range.
+            yield return new object[] { "ab12cd34ef", @"\d+", "#", 2, 6, 1, "ab#cd34ef" };
+
+            // A match crossing the left range boundary is excluded.
+            // The match at index 6 is still eligible.
+            yield return new object[] { "ab12cd34ef", @"\d+", "#", 3, 5, 1, "ab12cd#ef" };
+
+
+            // Replacement matching.
+
+            // Only the first two eligible matches in the selected range.
+            yield return new object[] { "a1b22c333", @"(\d+)", "[$1]", 1, 6, 1, "a[1]b22c333" };
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_Range_ReplaceCount_TestData))]
+        public void ReplaceAll_String_Int32_Int32_ReplaceCount(
+            string value, string pattern, string newValue,
+            int startIndex, int count, int replaceCount, string expected)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+
+            builder.ReplaceAll(pattern, newValue, startIndex, count, replaceCount);
+
+            Assert.Equal(expected, builder.ToString());
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_Range_ReplaceCount_TestData))]
+        public void ReplaceAll_Regex_Int32_Int32_ReplaceCount(
+            string value, string pattern, string newValue,
+            int startIndex, int count, int replaceCount, string expected)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+            Regex regex = new Regex(pattern);
+
+            builder.ReplaceAll(regex, newValue, startIndex, count, replaceCount);
+
+            Assert.Equal(expected, builder.ToString());
+        }
+
+        public static IEnumerable<object[]> ReplaceAll_Regex_RightToLeft_TestData()
+        {
+            // Literal replacement.
+            yield return new object[] { "a12b345c", @"\d+", "#", "a#b#c" };
+
+            // Replacement containing a group reference.
+            yield return new object[] { "a12b345c", @"(\d+)", "[$1]", "a[12]b[345]c" };
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_Regex_RightToLeft_TestData))]
+        public void ReplaceAll_Regex_RightToLeft(string value, string pattern, string newValue, string expected)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+            Regex regex = new Regex(pattern, RegexOptions.RightToLeft);
+
+            builder.ReplaceAll(regex, newValue);
+
+            Assert.Equal(expected, builder.ToString());
+        }
+
+        public static IEnumerable<object[]> ReplaceAll_Regex_RightToLeft_ReplaceCount_TestData()
+        {
+            // Replace only the rightmost match.
+            yield return new object[] { "a12b345c", @"\d+", "#", 1, "a12b#c" };
+
+            // Replacement parsing with only the rightmost match.
+            yield return new object[] { "a12b345c", @"(\d+)", "[$1]", 1, "a12b[345]c" };
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_Regex_RightToLeft_ReplaceCount_TestData))]
+        public void ReplaceAll_Regex_RightToLeft_ReplaceCount(string value, string pattern, string newValue, int replaceCount, string expected)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+            Regex regex = new Regex(pattern, RegexOptions.RightToLeft);
+
+            builder.ReplaceAll(regex, newValue, replaceCount);
+
+            Assert.Equal(expected, builder.ToString());
+        }
+
+        public static IEnumerable<object[]> ReplaceAll_Regex_RightToLeft_Range_TestData()
+        {
+            yield return new object[] { "a12b345c", @"\d+", "#", 1, 7, "a#b#c" };
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_Regex_RightToLeft_Range_TestData))]
+        public void ReplaceAll_Regex_RightToLeft_Range(string value, string pattern, string newValue, int startIndex, int count, string expected)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+            Regex regex = new Regex(pattern, RegexOptions.RightToLeft);
+
+            builder.ReplaceAll(regex, newValue, startIndex, count);
+
+            Assert.Equal(expected, builder.ToString());
+        }
+
+        public static IEnumerable<object[]> ReplaceAll_Regex_RightToLeft_Range_ReplaceCount_TestData()
+        {
+            // Literal replacement with a range and replacement limit.
+            yield return new object[] { "a12b345c", @"\d+", "#", 1, 7, 1, "a12b#c" };
+
+            // Replacement parsing with a range and replacement limit.
+            yield return new object[] { "a12b345c", @"(\d+)", "[$1]", 1, 7, 1, "a12b[345]c" };
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_Regex_RightToLeft_Range_ReplaceCount_TestData))]
+        public void ReplaceAll_Regex_RightToLeft_Range_ReplaceCount(string value, string pattern, string newValue, int startIndex, int count, int replaceCount, string expected)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+            Regex regex = new Regex(pattern, RegexOptions.RightToLeft);
+
+            builder.ReplaceAll(regex, newValue, startIndex, count, replaceCount);
+
+            Assert.Equal(expected, builder.ToString());
+        }
+
+        [Fact]
+        public void ReplaceAll_String_NegativeReplaceCount()
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory("a1b2c3");
+
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => builder.ReplaceAll(@"[0-9]", "x", -1));
+        }
+
+        [Fact]
+        public void ReplaceAll_Regex_NegativeReplaceCount()
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory("a1b2c3");
+            Regex regex = new Regex(@"[0-9]");
+
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => builder.ReplaceAll(regex, "x", -1));
+        }
+
+        [Fact]
+        public void ReplaceAll_Literal_SnapshotPreservesRangeAndAliasedNewValue()
+        {
+            MutableTextBuffer buffer = MutableTextBufferFactory("a XYZ P a------b S b");
+            ReadOnlySpan<char> newValue = buffer.AsSpan(2, 3);
+
+            buffer.ReplaceAll("a|------|b", newValue, 8, 8);
+
+            Assert.Equal("a XYZ P XYZXYZXYZ S b", buffer.ToString());
+        }
+
+        [Fact]
+        public void ReplaceAll_WithReplacements_SnapshotPreservesRange()
+        {
+            MutableTextBuffer buffer = MutableTextBufferFactory("P a------b S");
+
+            buffer.ReplaceAll(
+                @"(?<g>a)|(?<s>-{6})|(?<h>b)",
+                "${g}${h}XX",
+                2,
+                8);
+
+            Assert.Equal("P aXXXXbXX S", buffer.ToString());
+        }
+
+        [Fact]
+        public void ReplaceAll_WithReplacements_SnapshotPreservesAliasedNewValue()
+        {
+            MutableTextBuffer buffer = MutableTextBufferFactory("${g}${h}XX P a------b S");
+            ReadOnlySpan<char> newValue = buffer.AsSpan(0, 10);
+
+            buffer.ReplaceAll(
+                @"(?<g>a)|(?<s>-{6})|(?<h>b)",
+                newValue,
+                13,
+                8);
+
+            Assert.Equal("${g}${h}XX P aXXXXbXX S", buffer.ToString());
+        }
+
+
+        public static IEnumerable<object[]> ReplaceAll_Invalid_TestData()
+        {
+            // value, newValue, useRegexPattern, replaceCount,
+            // expectedExceptionType, expectedParamName
+
+            // null Regex pattern
+            yield return new object[] { "Hello", "X", true, 0, typeof(ArgumentNullException), "pattern" };
+
+            // negative replaceCount
+            yield return new object[] { "Hello", "X", false, -1, typeof(ArgumentOutOfRangeException), "replaceCount" };
+
+            // replacement would exceed MaxCapacity
+            yield return new object[] { "12345", "ABCDEF", false, 0, typeof(ArgumentOutOfRangeException), "requiredLength" };
+
+            // replacement would exceed MaxCapacity (with backreference)
+            yield return new object[] { "12345", "$1A", false, 0, typeof(ArgumentOutOfRangeException), "requiredLength" };
+        }
+
+        public static IEnumerable<object[]> ReplaceAll_Range_Invalid_TestData()
+        {
+            // value, newValue, useRegexPattern, startIndex, count, replaceCount,
+            // expectedExceptionType, expectedParamName
+
+            // null Regex pattern
+            yield return new object[] { "Hello", "X", true, 0, 5, 0, typeof(ArgumentNullException), "pattern" };
+
+            // invalid start index
+            yield return new object[] { "Hello", "X", false, -1, 0, 0, typeof(ArgumentOutOfRangeException), "startIndex" };
+            yield return new object[] { "Hello", "X", false, 6, 0, 0, typeof(ArgumentOutOfRangeException), "startIndex" };
+
+            // invalid count
+            yield return new object[] { "Hello", "X", false, 0, -1, 0, typeof(ArgumentOutOfRangeException), "count" };
+            yield return new object[] { "Hello", "X", false, 4, 2, 0, typeof(ArgumentOutOfRangeException), "count" };
+
+            // negative replaceCount
+            yield return new object[] { "Hello", "X", false, 0, 5, -1, typeof(ArgumentOutOfRangeException), "replaceCount" };
+
+            // replacement would exceed MaxCapacity
+            yield return new object[] { "12345", "ABCDEF", false, 0, 5, 0, typeof(ArgumentOutOfRangeException), "requiredLength" };
+
+            // replacement would exceed MaxCapacity (with backreference)
+            yield return new object[] { "12345", "$1A", false, 0, 5, 0, typeof(ArgumentOutOfRangeException), "requiredLength" };
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_Invalid_TestData))]
+        public void ReplaceAll_Regex_Invalid(string value, string newValue, bool useRegexPattern, int replaceCount, Type exceptionType, string paramName)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(
+                capacity: value.Length,
+                maxCapacity: value.Length);
+
+            builder.Append(value);
+
+            Regex pattern = useRegexPattern ? null : new Regex(@"(\d+)");
+
+            AssertExtensions.Throws(exceptionType, paramName,
+                () => builder.ReplaceAll(pattern, newValue.AsSpan(), replaceCount));
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_Invalid_TestData))]
+        public void ReplaceAll_String_Invalid(string value, string newValue, bool useRegexPattern, int replaceCount, Type exceptionType, string paramName)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(
+                capacity: value.Length,
+                maxCapacity: value.Length);
+
+            builder.Append(value);
+
+            string pattern = useRegexPattern ? null : @"(\d+)";
+
+            AssertExtensions.Throws(exceptionType, paramName,
+                () => builder.ReplaceAll(pattern, newValue.AsSpan(), replaceCount));
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_Range_Invalid_TestData))]
+        public void ReplaceAll_Regex_Range_Invalid(string value, string newValue, bool useRegexPattern, int startIndex, int count, int replaceCount, Type exceptionType, string paramName)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(
+                capacity: value.Length,
+                maxCapacity: value.Length);
+
+            builder.Append(value);
+
+            Regex pattern = useRegexPattern ? null : new Regex(@"(\d+)");
+
+            AssertExtensions.Throws(exceptionType, paramName,
+                () => builder.ReplaceAll(pattern, newValue.AsSpan(), startIndex, count, replaceCount));
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_Range_Invalid_TestData))]
+        public void ReplaceAll_String_Range_Invalid(string value, string newValue, bool useRegexPattern, int startIndex, int count, int replaceCount, Type exceptionType, string paramName)
+        {
+            MutableTextBuffer builder = MutableTextBufferFactory(
+                capacity: value.Length,
+                maxCapacity: value.Length);
+
+            builder.Append(value);
+
+            string pattern = useRegexPattern ? null : @"(\d+)";
+
+            AssertExtensions.Throws(exceptionType, paramName,
+                () => builder.ReplaceAll(pattern, newValue.AsSpan(), startIndex, count, replaceCount));
+        }
+
+
+        // These tests confirm compatibility with the .NET Regex substitution syntax that
+        // is documented at: https://learn.microsoft.com/en-us/dotnet/standard/base-types/substitutions-in-regular-expressions.
+        // The tests are performed against Regex.Replace(), which generates the expected result.
+
+        public static IEnumerable<object[]> ReplaceAll_RegexCompliance_TestData()
+        {
+            // Numbered group references.
+            yield return new object[] { "red:123", @"(\w+):(\d+)", "$1" };
+            yield return new object[] { "red:123", @"(\w+):(\d+)", "$2" };
+            yield return new object[] { "red:123", @"(\w+):(\d+)", "$0" };
+            yield return new object[] { "a1b2", @"([a-z])(\d)", "$2$1" };
+            yield return new object[] { "a1b2", @"([a-z])(\d)", "$1$2$1" };
+            yield return new object[] { "one-two", @"(\w+)-(\w+)", "$2/$1/$0" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$3$2$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$0:$1:$2:$3" };
+            yield return new object[] { "x=42", @"(\w+)=(\d+)", "[$1][$2]" };
+            yield return new object[] { "x=42", @"(\w+)=(\d+)", "$2$2$1$1" };
+            yield return new object[] { "a1b22", @"([a-z])(\d+)", "$2-$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$1$2$3$0" };
+
+            // Braced numeric group references.
+            yield return new object[] { "abc", @"(a)(b)(c)", "${1}" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${2}${1}${3}" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${0}-${1}-${2}-${3}" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${1}1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${2}2" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${3}3" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${01}" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${0001}" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${00}" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${000}" };
+
+            // Multi-digit numbered group references and greedy digit consumption.
+            yield return new object[] { "abcdefghij", @"(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)", "$10" };
+            yield return new object[] { "abcdefghij", @"(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)", "$1$10" };
+            yield return new object[] { "abcdefghij", @"(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)", "$10$1" };
+            yield return new object[] { "abcdefghij", @"(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)", "${10}" };
+            yield return new object[] { "abcdefghijkl", @"(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)(l)", "$11$12" };
+            yield return new object[] { "abcdefghijkl", @"(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)(l)", "${11}${12}" };
+            yield return new object[] { "abcdefghijkl", @"(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)(l)", "$12$1" };
+            yield return new object[] { "abcdefghijkl", @"(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)(l)", "$1${12}" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$123" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$0001" };
+
+            // Numbered group references with adjacent literal characters.
+            yield return new object[] { "abc", @"(a)(b)(c)", "$1x" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "x$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$1_x" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "[$1]" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$1-$2-$3!" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "before$1middle$2after$3" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$1${2}3" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${1}23" };
+
+            // Named group references.
+            yield return new object[] { "John Smith", @"(?<first>\w+) (?<last>\w+)", "${first}" };
+            yield return new object[] { "John Smith", @"(?<first>\w+) (?<last>\w+)", "${last}" };
+            yield return new object[] { "John Smith", @"(?<first>\w+) (?<last>\w+)", "${last}, ${first}" };
+            yield return new object[] { "John Smith", @"(?<first>\w+) (?<last>\w+)", "${first}${last}" };
+            yield return new object[] { "a=1;b=2", @"(?<key>[a-z])=(?<value>\d)", "${key}:${value}" };
+            yield return new object[] { "a=1;b=2", @"(?<key>[a-z])=(?<value>\d)", "${value}${key}" };
+            yield return new object[] { "abc", @"(?<part_1>a)(?<part_2>b)(?<part_3>c)", "${part_3}${part_1}${part_2}" };
+            yield return new object[] { "abc", @"(?<UPPER>a)(?<lower>b)(?<mixed>c)", "${UPPER}-${lower}-${mixed}" };
+            yield return new object[] { "abc", @"(?<first>a)(?<second>b)(?<third>c)", "${first}${second}${third}${first}" };
+            yield return new object[] { "abc", @"(?<first>a)(?<second>b)(?<third>c)", "${third}${second}${first}" };
+
+            // Numbering when named and unnamed groups are mixed.
+            // .NET numbers unnamed groups first, then named groups.
+            yield return new object[] { "ABC", @"(?<namedA>A)(B)(?<namedC>C)", "$1-$2-$3" };
+            yield return new object[] { "ABC", @"(?<namedA>A)(B)(?<namedC>C)", "${namedA}-${namedC}" };
+            yield return new object[] { "ABC", @"(?<namedA>A)(B)(?<namedC>C)", "$1-${namedA}-$2-${namedC}" };
+            yield return new object[] { "ABC", @"(A)(?<namedB>B)(C)", "$1-$2-$3" };
+            yield return new object[] { "ABC", @"(A)(?<namedB>B)(C)", "${namedB}-$1-$2-$3" };
+            yield return new object[] { "ABC", @"(?<namedA>A)(?<namedB>B)(C)", "$1-$2-$3" };
+            yield return new object[] { "ABC", @"(?<namedA>A)(?<namedB>B)(C)", "${namedA}-${namedB}-$1" };
+            yield return new object[] { "ABC", @"(A)(?<namedB>B)(?<namedC>C)", "$1-$2-$3" };
+            yield return new object[] { "ABC", @"(A)(?<namedB>B)(?<namedC>C)", "${namedB}-${namedC}-$1" };
+            yield return new object[] { "ABC", @"(?<namedA>A)(B)(C)", "$1-$2-${namedA}" };
+
+            // Undefined and invalid numbered references remain literal.
+            yield return new object[] { "abc", @"(a)(b)(c)", "$4" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$9" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$99" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$123" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${4}" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${99}" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${missing}" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${not_a_group}" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$4-$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${missing}-$1" };
+
+            // $$ - literal dollar sign.
+            yield return new object[] { "abc", @"(a)(b)(c)", "$$" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$$$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$$-$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$1-$$" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$$$$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$$${1}" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "cost:$$$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$$${2}$$" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$1$$$2" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$$$0$$" };
+
+            // $& - entire match.
+            yield return new object[] { "abc123def", @"(\d+)", "[$&]" };
+            yield return new object[] { "abc123def", @"(\d+)", "$&-$1" };
+            yield return new object[] { "abc123def", @"(\d+)", "$1-$&" };
+            yield return new object[] { "a1b22c333", @"(\d+)", "<$&:$1>" };
+            yield return new object[] { "one two three", @"(\w+)", "[$&]" };
+            yield return new object[] { "one two three", @"(\w+)", "$&$&" };
+            yield return new object[] { "abc", @"(b)", "left$&right" };
+            yield return new object[] { "abc", @"(b)", "$0|$&|$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$&$1$2$3" };
+            yield return new object[] { "a1b2", @"(\d)", "[$&][$&]" };
+
+            // $` and $' - original input text before and after each match.
+            yield return new object[] { "aa1bb2cc", @"(\d)", "<$`>" };
+            yield return new object[] { "aa1bb2cc", @"(\d)", "<$'>" };
+            yield return new object[] { "aa1bb2cc", @"(\d)", "<$`|$'>" };
+            yield return new object[] { "aa11bb22cc", @"(\d+)", "$`-$1" };
+            yield return new object[] { "aa11bb22cc", @"(\d+)", "$1-$'" };
+            yield return new object[] { "a1b2c3", @"(\d)", "$`[$1]$'" };
+            yield return new object[] { "a1b2c3", @"(\d)", "$`$`" };
+            yield return new object[] { "a1b2c3", @"(\d)", "$'$'" };
+            yield return new object[] { "abc123def", @"(\d+)", "prefix:$` match:$1 suffix:$'" };
+            yield return new object[] { "abc123def456ghi", @"(\d+)", "$`<$1>$'" };
+
+            // $+ - last captured group.
+            yield return new object[] { "one-two", @"(\w+)-(\w+)", "$+" };
+            yield return new object[] { "one-two-three", @"(\w+)-(\w+)-(\w+)", "$+" };
+            yield return new object[] { "a1b22", @"([a-z])(\d+)", "$+" };
+            yield return new object[] { "a1b22", @"([a-z])(\d+)", "$1$+" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$+" };
+            yield return new object[] { "ac", @"(a)(b*)(c)", "$+" };
+            yield return new object[] { "ac", @"(a)(b)?(c)", "$+" };
+            yield return new object[] { "ab", @"(a)(b)(c)?", "$+" };
+            yield return new object[] { "ABC", @"(?<namedA>A)(B)(?<namedC>C)", "$+" };
+            yield return new object[] { "ABC", @"(?<namedA>A)(B)(?<namedC>C)", "$1-$+" };
+
+            // $_ - entire original input.
+            yield return new object[] { "a1b2", @"(\d)", "$_" };
+            yield return new object[] { "a1b2", @"(\d)", "[$1|$_]" };
+            yield return new object[] { "abc123def", @"(\d+)", "$_$1" };
+            yield return new object[] { "abc123def", @"(\d+)", "$1$_" };
+            yield return new object[] { "a1b2c3", @"(\d)", "<$_>" };
+            yield return new object[] { "a1b2c3", @"(\d)", "$_$`" };
+            yield return new object[] { "a1b2c3", @"(\d)", "$'$$_" };
+            yield return new object[] { "one two", @"(\w+)", "${1}:$_" };
+            yield return new object[] { "one two", @"(\w+)", "$_[$1]" };
+            yield return new object[] { "x=1;y=2", @"(\d)", "$_$1" };
+
+            // Unrecognized and incomplete substitution sequences.
+            yield return new object[] { "abc", @"(a)(b)(c)", "$x" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$z$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$-$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$ $1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$:$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$$1$" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${1x}" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${}" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${missing" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "${missing}-$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$x${1}$y" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$!$@#$1" };
+
+            // Backslashes are literal in replacement patterns.
+            yield return new object[] { "abc", @"(a)(b)(c)", @"\n$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", @"\t$2" };
+            yield return new object[] { "abc", @"(a)(b)(c)", @"\r\n$3" };
+            yield return new object[] { "abc", @"(a)(b)(c)", @"\\$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", @"\u0041$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", @"\x41$2" };
+            yield return new object[] { "abc", @"(a)(b)(c)", @"\d$3" };
+            yield return new object[] { "abc", @"(a)(b)(c)", @"\$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", @"\\$$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", @"\q${2}" };
+
+            // Combined substitutions and multiple matches.
+            yield return new object[] { "a1b22c333", @"(\d+)", "$&[$1]$$" };
+            yield return new object[] { "a1b22c333", @"(\d+)", "$`<$1>$'" };
+            yield return new object[] { "a1b22c333", @"(\d+)", "$_:$1:$+" };
+            yield return new object[] { "a1b22c333", @"([a-z])(\d+)", "$2-$1-$0" };
+            yield return new object[] { "a1b22c333", @"([a-z])(\d+)", "$$${2}$$" };
+            yield return new object[] { "a1b22c333", @"(?<letter>[a-z])(?<digits>\d+)", "${letter}:${digits}:$&" };
+            yield return new object[] { "a1b22c333", @"(?<letter>[a-z])(?<digits>\d+)", "$_${letter}${digits}" };
+            yield return new object[] { "a1b22c333", @"(?<letter>[a-z])(?<digits>\d+)", "$`-${letter}-$'-" };
+            yield return new object[] { "x=1;y=22;z=333", @"(?<key>[a-z])=(?<value>\d+)", "${key}[$&]${value}" };
+            yield return new object[] { "x=1;y=22;z=333", @"(?<key>[a-z])=(?<value>\d+)", "$$${key}=$${value}" };
+
+            // Multiple numbered groups in different orders.
+            yield return new object[] { "abc", @"(a)(b)(c)", "$3$2$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$2$3$1$2" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$1-$3-$2-$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$0:$3:$2:$1:$0" };
+
+            // Multiple named groups in different orders.
+            yield return new object[] { "ABC", @"(?<first>A)(?<second>B)(?<third>C)", "${third}${second}${first}" };
+            yield return new object[] { "ABC", @"(?<first>A)(?<second>B)(?<third>C)", "${second}-${first}-${third}-${second}" };
+            yield return new object[] { "ABC", @"(?<first>A)(?<second>B)(?<third>C)", "$3-$1-$2-$3" };
+
+            // Mixed named and unnamed groups.
+            // .NET numbers unnamed groups first, followed by named groups.
+            yield return new object[] { "ABCD", @"(?<namedA>A)(B)(?<namedC>C)(D)", "$4$1$3$2" };
+            yield return new object[] { "ABCD", @"(?<namedA>A)(B)(?<namedC>C)(D)", "${namedC}${namedA}$2$1" };
+            yield return new object[] { "ABCD", @"(?<namedA>A)(B)(?<namedC>C)(D)", "$1-${namedC}-$2-${namedA}" };
+
+            // Named groups declared in an order different from the desired replacement order.
+            yield return new object[] { "ABC", @"(?<third>C)(?<first>A)(?<second>B)", "${first}${second}${third}" };
+            yield return new object[] { "ABCD", @"(?<last>D)(B)(?<first>A)(C)", "${first}${last}${2}${1}" };
+            yield return new object[] { "ABCD", @"(?<fourth>D)(?<second>B)(?<third>C)(?<first>A)", "${first}${second}${third}${fourth}" };
+
+            // $+ with mixed named and unnamed groups.
+            yield return new object[] { "ABCD", @"(?<namedA>A)(B)(?<namedC>C)(D)", "$+" };
+            yield return new object[] { "ABC", @"(?<third>C)(?<first>A)(?<second>B)", "$+-$1-${first}" };
+
+            // Repeated and optional groups combined with other substitutions.
+            yield return new object[] { "abc", @"(?<letter>[a-z])+", "${letter}-$1-$0" };
+            yield return new object[] { "ac", @"(a)(b*)(c)", "$3-$2-$1-$0" };
+            yield return new object[] { "abc", @"(a)(b)?(c)", "$3-$2-$1-$+" };
+
+            // Regression cases. These belong in the standard suite,
+            // without RegexOptions.RightToLeft.
+            yield return new object[] { "abc", @"b", "[$+]" };
+            yield return new object[] { "abc", @"(b)", "[${a$1}]" };
+            yield return new object[] { "a-bbb", @"(a)|(bbb)", "$2$2" };
+            yield return new object[] { "ab-cccc", @"(ab)|(c+)", "$2$2" };
+
+            // An escaped dollar sign does not begin a group reference.
+            yield return new object[] { "abc", @"(a)(b)(c)", "$$9999999999" };
+            yield return new object[] { "abc", @"(b)", "$${9999999999}" };
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_RegexCompliance_TestData))]
+        public void ReplaceAll_String_RegexCompliance(string value, string pattern, string replacement)
+        {
+            string expected = Regex.Replace(value, pattern, replacement);
+
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+            builder.ReplaceAll(pattern, replacement);
+
+            Assert.Equal(expected, builder.ToString());
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_RegexCompliance_TestData))]
+        public void ReplaceAll_Regex_RegexCompliance(string value, string pattern, string replacement)
+        {
+            Regex regex = new Regex(pattern);
+            string expected = regex.Replace(value, replacement);
+
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+            builder.ReplaceAll(regex, replacement);
+
+            Assert.Equal(expected, builder.ToString());
+        }
+
+        public static IEnumerable<object[]> ReplaceAll_Regex_RightToLeft_Compliance_TestData()
+        {
+            // Numbered and named groups.
+            yield return new object[] { "aa1bb22cc333", @"(\d+)", "[$1]" };
+            yield return new object[] { "ab12cd34ef", @"([a-z]+)(\d+)", "$2:$1" };
+            yield return new object[] { "one-two-three", @"(\w+)", "${1}" };
+            yield return new object[] { "one-two-three", @"(?<word>\w+)", "${word}" };
+            yield return new object[] { "a1b22c333", @"(?<letter>[a-z])(?<digits>\d+)", "${digits}-${letter}" };
+
+            // Multiple references and adjacent substitutions.
+            yield return new object[] { "a1b22c333", @"([a-z])(\d+)", "$2$1$0" };
+            yield return new object[] { "a1b22c333", @"([a-z])(\d+)", "$1$2$1$2" };
+            yield return new object[] { "a1b22c333", @"([a-z])(\d+)", "$$${2}$$" };
+
+            // Entire match and original input context.
+            yield return new object[] { "aa1bb22cc333", @"(\d+)", "<$&>" };
+            yield return new object[] { "aa1bb22cc333", @"(\d+)", "$`[$1]$'" };
+            yield return new object[] { "aa1bb22cc333", @"(\d+)", "$1|$`|$'" };
+            yield return new object[] { "aa1bb22cc333", @"(\d+)", "$_" };
+
+            // Last captured group.
+            yield return new object[] { "a1b22c333", @"([a-z])(\d+)", "$+" };
+            yield return new object[] { "one-two-three", @"(\w+)-(\w+)", "$+" };
+            yield return new object[] { "ABC", @"(?<namedA>A)(B)(?<namedC>C)", "$+" };
+
+            // Unmatched and empty captures.
+            yield return new object[] { "a1b22c", @"([a-z])(\d+)([a-z])?", "$1-$2-$3-$+" };
+            yield return new object[] { "ac", @"(a)(b*)(c)", "$1<$2>$3-$+" };
+
+            // Zero-length matches and captures.
+            yield return new object[] { "abc", @"(?=(\w))", "[$0:$1]" };
+            yield return new object[] { "abc", @"(?=(\w))", "$`<$1>$'" };
+
+            // Undefined references and malformed substitutions.
+            yield return new object[] { "a1b22c333", @"(\d+)", "$9-$1-${missing}" };
+            yield return new object[] { "a1b22c333", @"(\d+)", "${1x}-$1" };
+
+            // Regression tests
+            yield return new object[] { "abc", @"b", "[$+]" };
+            yield return new object[] { "abc", @"(b)", "[${a$1}]" };
+
+            yield return new object[] { "a-bbb", @"(a)|(bbb)", "$2$2" };
+            yield return new object[] { "ab-cccc", @"(ab)|(c+)", "$2$2" };
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_Regex_RightToLeft_Compliance_TestData))]
+        public void ReplaceAll_Regex_RightToLeft_RegexCompliance(string value, string pattern, string replacement)
+        {
+            Regex regex = new Regex(pattern, RegexOptions.RightToLeft);
+            string expected = regex.Replace(value, replacement);
+
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+            builder.ReplaceAll(regex, replacement);
+
+            Assert.Equal(expected, builder.ToString());
+        }
+
+        public static IEnumerable<object[]> ReplaceAll_RegexOptions_Compliance_TestData()
+        {
+            // IgnoreCase.
+            yield return new object[] { "ABC abc", @"abc", "[$&]", RegexOptions.IgnoreCase };
+
+            // Multiline.
+            yield return new object[] { "first\nsecond\nthird", @"^(\w+)$", "[$1]", RegexOptions.Multiline };
+
+            // Singleline.
+            yield return new object[] { "first\nsecond", @"first.second", "[$&]", RegexOptions.Singleline };
+
+            // ExplicitCapture changes which groups receive numbers.
+            yield return new object[] { "ab", @"(?<named>a)(b)", "$1-${named}", RegexOptions.ExplicitCapture };
+
+            // IgnorePatternWhitespace.
+            yield return new object[] { "aa bb", @"(?<left> a+ ) \s+ (?<right> b+ )", "${right}-${left}", RegexOptions.IgnorePatternWhitespace };
+
+            // Compiled.
+            yield return new object[] { "a1b22", @"(?<letter>[a-z])(?<digits>\d+)", "${digits}-${letter}", RegexOptions.Compiled };
+
+            // Combinations of ordinary options.
+            yield return new object[] { "ABC\nDEF", @"^([a-z]+)$", "[$1]", RegexOptions.IgnoreCase | RegexOptions.Multiline };
+
+            yield return new object[] { "a\nb", @"^a.*b$", "[$&]", RegexOptions.Multiline | RegexOptions.Singleline };
+
+            yield return new object[] { "aa bb", @"(?<left> a+ ) \s+ (?<right> b+ )", "${right}-${left}-$0", RegexOptions.IgnorePatternWhitespace | RegexOptions.ExplicitCapture | RegexOptions.Compiled };
+
+            yield return new object[] { "ABC\nDEF", @"^([a-z]+)$", "$1-$0", RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.Singleline | RegexOptions.Compiled };
+
+            // ECMAScript by itself.
+            // ECMAScript uses ASCII-oriented character classes.
+            yield return new object[] { "\u0661 2", @"\d+", "[$&]", RegexOptions.ECMAScript };
+
+            // ECMAScript with IgnoreCase.
+            yield return new object[] { "ABC", @"([a-z]+)", "${1}-$1", RegexOptions.ECMAScript | RegexOptions.IgnoreCase };
+
+            // ECMAScript with Multiline.
+            yield return new object[] { "abc\né\nxyz", @"^(\w+)$", "[$1]", RegexOptions.ECMAScript | RegexOptions.Multiline };
+
+            // ECMAScript with Compiled.
+            yield return new object[] { "b", @"(b)", "$10", RegexOptions.ECMAScript | RegexOptions.Compiled };
+
+            // ECMAScript with IgnoreCase and Multiline.
+            yield return new object[] { "ABC\nDEF", @"^([a-z]+)$", "$1-$10", RegexOptions.ECMAScript | RegexOptions.IgnoreCase | RegexOptions.Multiline };
+
+            // ECMAScript with IgnoreCase and Compiled.
+            yield return new object[] { "ABC", @"([a-z]+)", "$1-$10", RegexOptions.ECMAScript | RegexOptions.IgnoreCase | RegexOptions.Compiled };
+
+            // ECMAScript with Multiline and Compiled.
+            yield return new object[] { "abc\nxyz", @"^(\w+)$", "$1-$10", RegexOptions.ECMAScript | RegexOptions.Multiline | RegexOptions.Compiled };
+
+            // All valid ECMAScript options together.
+            yield return new object[] { "ABC\nDEF", @"^([a-z]+)$", "$1-$10", RegexOptions.ECMAScript | RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.Compiled };
+
+#if NET7_0_OR_GREATER
+            // NonBacktracking.
+            yield return new object[] { "a1b22", @"(?<letter>[a-z])(?<digits>\d+)", "${digits}-${letter}-$0", RegexOptions.NonBacktracking };
+#endif
+
+            // Regression tests
+            yield return new object[] { "abc", @"(b)", "[$10]", RegexOptions.ECMAScript };
+
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_RegexOptions_Compliance_TestData))]
+        public void ReplaceAll_Regex_RegexOptions_Compliance(string value, string pattern, string replacement, RegexOptions options)
+        {
+            Regex regex = new Regex(pattern, options);
+            string expected = regex.Replace(value, replacement);
+
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+            builder.ReplaceAll(regex, replacement);
+
+            Assert.Equal(expected, builder.ToString());
+        }
+
+        [Fact]
+        public void ReplaceAll_Regex_CultureInvariant_Compliance()
+        {
+            using var cultureChange = new ThreadCultureChange(CultureInfo.GetCultureInfo("tr-TR"));
+
+            // Turkish case-insensitive matching does not treat "i" and "I" as equivalent.
+            Regex cultureSensitiveRegex = new Regex("i", RegexOptions.IgnoreCase);
+            string cultureSensitiveExpected = cultureSensitiveRegex.Replace("I", "X");
+
+            MutableTextBuffer cultureSensitiveBuilder = MutableTextBufferFactory("I");
+            cultureSensitiveBuilder.ReplaceAll(cultureSensitiveRegex, "X");
+
+            Assert.Equal(cultureSensitiveExpected, cultureSensitiveBuilder.ToString());
+
+            // Invariant case-insensitive matching does treat "i" and "I" as equivalent.
+            Regex invariantRegex = new Regex(
+                "i",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+            string invariantExpected = invariantRegex.Replace("I", "X");
+
+            MutableTextBuffer invariantBuilder = MutableTextBufferFactory("I");
+            invariantBuilder.ReplaceAll(invariantRegex, "X");
+
+            Assert.Equal(invariantExpected, invariantBuilder.ToString());
+        }
+
+        public static IEnumerable<object[]> ReplaceAll_Regex_InvalidReplacement_TestData()
+        {
+            // Matching input, ordinary mode.
+            yield return new object[] { "abc", @"(abc)", "$9999999999", RegexOptions.None };
+
+            // Matching input, ECMAScript mode.
+            yield return new object[] { "abc", @"(abc)", "$9999999999", RegexOptions.ECMAScript };
+
+            // Matching input, ECMAScript with valid additional options.
+            yield return new object[] { "ABC", @"(ABC)", "$9999999999", RegexOptions.ECMAScript | RegexOptions.IgnoreCase | RegexOptions.Compiled };
+
+            // No matches, ordinary mode.
+            yield return new object[] { "abc", @"(xyz)", "$9999999999", RegexOptions.None };
+
+            // No matches, ECMAScript mode.
+            yield return new object[] { "abc", @"(xyz)", "$9999999999", RegexOptions.ECMAScript };
+
+            // Overflow just beyond Int32.MaxValue.
+            yield return new object[] { "abc", @"(abc)", "$2147483648", RegexOptions.None };
+
+            yield return new object[] { "abc", "(a)(b)(c)", "${9999999999}", RegexOptions.None };
+            yield return new object[] { "abc", "(xyz)", "${9999999999}", RegexOptions.None };
+
+            // Regression tests
+            yield return new object[] { "abc", @"(abc)", "$9999999999", RegexOptions.None };
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_Regex_InvalidReplacement_TestData))]
+        public void ReplaceAll_Regex_InvalidReplacement_RegexCompliance(string value, string pattern, string replacement, RegexOptions options)
+        {
+            ArgumentException expected = Assert.ThrowsAny<ArgumentException>(() =>
+                Regex.Replace(value, pattern, replacement, options));
+
+            Regex regex = new Regex(pattern, options);
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+
+            ArgumentException actual = Assert.ThrowsAny<ArgumentException>(() =>
+                builder.ReplaceAll(regex, replacement));
+
+            Assert.Equal(expected.GetType(), actual.GetType());
+            Assert.Equal(expected.Message, actual.Message);
+        }
+
+        [Fact]
+        public void ReplaceAll_Regex_InvalidReplacement_NoEligibleMatches_Throws()
+        {
+            string value = "abc";
+            string pattern = @"(abc)";
+            string replacement = "$9999999999";
+
+            ArgumentException expected = Assert.ThrowsAny<ArgumentException>(() =>
+                Regex.Replace(value, pattern, replacement));
+
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+            Regex regex = new Regex(pattern);
+
+            ArgumentException actual = Assert.ThrowsAny<ArgumentException>(() =>
+                builder.ReplaceAll(regex, replacement, 1, 2));
+
+            Assert.Equal(expected.GetType(), actual.GetType());
+            Assert.Equal(expected.Message, actual.Message);
         }
     }
 }

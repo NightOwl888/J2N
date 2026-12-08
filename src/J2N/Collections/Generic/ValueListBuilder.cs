@@ -164,6 +164,14 @@ namespace J2N.Collections.Generic
             return false;
         }
 
+        public bool Reverse() // J2N: Added to allow for reversing the list
+        {
+            if (_pos <= 1)
+                return false;
+            _span.Slice(0, _pos).Reverse();
+            return true;
+        }
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void Dispose()
         {
