@@ -3,9 +3,11 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using J2N.Buffers;
+using J2N.TestUtilities;
 using J2N.TestUtilities.Xunit;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -1710,6 +1712,48 @@ namespace J2N.Text.Tests
             yield return new object[] { "a1b22c333", @"(?<letter>[a-z])(?<digits>\d+)", "$`-${letter}-$'-" };
             yield return new object[] { "x=1;y=22;z=333", @"(?<key>[a-z])=(?<value>\d+)", "${key}[$&]${value}" };
             yield return new object[] { "x=1;y=22;z=333", @"(?<key>[a-z])=(?<value>\d+)", "$$${key}=$${value}" };
+
+            // Multiple numbered groups in different orders.
+            yield return new object[] { "abc", @"(a)(b)(c)", "$3$2$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$2$3$1$2" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$1-$3-$2-$1" };
+            yield return new object[] { "abc", @"(a)(b)(c)", "$0:$3:$2:$1:$0" };
+
+            // Multiple named groups in different orders.
+            yield return new object[] { "ABC", @"(?<first>A)(?<second>B)(?<third>C)", "${third}${second}${first}" };
+            yield return new object[] { "ABC", @"(?<first>A)(?<second>B)(?<third>C)", "${second}-${first}-${third}-${second}" };
+            yield return new object[] { "ABC", @"(?<first>A)(?<second>B)(?<third>C)", "$3-$1-$2-$3" };
+
+            // Mixed named and unnamed groups.
+            // .NET numbers unnamed groups first, followed by named groups.
+            yield return new object[] { "ABCD", @"(?<namedA>A)(B)(?<namedC>C)(D)", "$4$1$3$2" };
+            yield return new object[] { "ABCD", @"(?<namedA>A)(B)(?<namedC>C)(D)", "${namedC}${namedA}$2$1" };
+            yield return new object[] { "ABCD", @"(?<namedA>A)(B)(?<namedC>C)(D)", "$1-${namedC}-$2-${namedA}" };
+
+            // Named groups declared in an order different from the desired replacement order.
+            yield return new object[] { "ABC", @"(?<third>C)(?<first>A)(?<second>B)", "${first}${second}${third}" };
+            yield return new object[] { "ABCD", @"(?<last>D)(B)(?<first>A)(C)", "${first}${last}${2}${1}" };
+            yield return new object[] { "ABCD", @"(?<fourth>D)(?<second>B)(?<third>C)(?<first>A)", "${first}${second}${third}${fourth}" };
+
+            // $+ with mixed named and unnamed groups.
+            yield return new object[] { "ABCD", @"(?<namedA>A)(B)(?<namedC>C)(D)", "$+" };
+            yield return new object[] { "ABC", @"(?<third>C)(?<first>A)(?<second>B)", "$+-$1-${first}" };
+
+            // Repeated and optional groups combined with other substitutions.
+            yield return new object[] { "abc", @"(?<letter>[a-z])+", "${letter}-$1-$0" };
+            yield return new object[] { "ac", @"(a)(b*)(c)", "$3-$2-$1-$0" };
+            yield return new object[] { "abc", @"(a)(b)?(c)", "$3-$2-$1-$+" };
+
+            // Regression cases from the PR. These belong in the standard suite,
+            // without RegexOptions.RightToLeft.
+            yield return new object[] { "a-bbb", @"(a)|(bbb)", "$2$2" };
+            yield return new object[] { "ab-cccc", @"(ab)|(c+)", "$2$2" };
+
+            // Braced numeric references are group names if they do not resolve as numbers.
+            yield return new object[] { "abc", @"(a)(b)(c)", "${9999999999}" };
+
+            // An escaped dollar sign does not begin a group reference.
+            yield return new object[] { "abc", @"(a)(b)(c)", "$$9999999999" };
         }
 
         [Theory]
@@ -1843,6 +1887,164 @@ namespace J2N.Text.Tests
 
             Assert.ThrowsAny<ArgumentException>(() =>
                 builder.ReplaceAll(new Regex(@"(xyz)"), "$9999999999"));
+        }
+
+        public static IEnumerable<object[]> ReplaceAll_RegexOptions_Compliance_TestData()
+        {
+            // IgnoreCase.
+            yield return new object[] { "ABC abc", @"abc", "[$&]", RegexOptions.IgnoreCase };
+
+            // Multiline.
+            yield return new object[] { "first\nsecond\nthird", @"^(\w+)$", "[$1]", RegexOptions.Multiline };
+
+            // Singleline.
+            yield return new object[] { "first\nsecond", @"first.second", "[$&]", RegexOptions.Singleline };
+
+            // ExplicitCapture changes which groups receive numbers.
+            yield return new object[] { "ab", @"(?<named>a)(b)", "$1-${named}", RegexOptions.ExplicitCapture };
+
+            // IgnorePatternWhitespace.
+            yield return new object[] { "aa bb", @"(?<left> a+ ) \s+ (?<right> b+ )", "${right}-${left}", RegexOptions.IgnorePatternWhitespace };
+
+            // Compiled.
+            yield return new object[] { "a1b22", @"(?<letter>[a-z])(?<digits>\d+)", "${digits}-${letter}", RegexOptions.Compiled };
+
+            // Combinations of ordinary options.
+            yield return new object[] { "ABC\nDEF", @"^([a-z]+)$", "[$1]", RegexOptions.IgnoreCase | RegexOptions.Multiline };
+
+            yield return new object[] { "a\nb", @"^a.*b$", "[$&]", RegexOptions.Multiline | RegexOptions.Singleline };
+
+            yield return new object[] { "aa bb", @"(?<left> a+ ) \s+ (?<right> b+ )", "${right}-${left}-$0", RegexOptions.IgnorePatternWhitespace | RegexOptions.ExplicitCapture | RegexOptions.Compiled };
+
+            yield return new object[] { "ABC\nDEF", @"^([a-z]+)$", "$1-$0", RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.Singleline | RegexOptions.Compiled };
+
+            // ECMAScript by itself.
+            // ECMAScript uses ASCII-oriented character classes.
+            yield return new object[] { "\u0661 2", @"\d+", "[$&]", RegexOptions.ECMAScript };
+
+            // ECMAScript with IgnoreCase.
+            yield return new object[] { "ABC", @"([a-z]+)", "${1}-$1", RegexOptions.ECMAScript | RegexOptions.IgnoreCase };
+
+            // ECMAScript with Multiline.
+            yield return new object[] { "abc\né\nxyz", @"^(\w+)$", "[$1]", RegexOptions.ECMAScript | RegexOptions.Multiline };
+
+            // ECMAScript with Compiled.
+            yield return new object[] { "b", @"(b)", "$10", RegexOptions.ECMAScript | RegexOptions.Compiled };
+
+            // ECMAScript with IgnoreCase and Multiline.
+            yield return new object[] { "ABC\nDEF", @"^([a-z]+)$", "$1-$10", RegexOptions.ECMAScript | RegexOptions.IgnoreCase | RegexOptions.Multiline };
+
+            // ECMAScript with IgnoreCase and Compiled.
+            yield return new object[] { "ABC", @"([a-z]+)", "$1-$10", RegexOptions.ECMAScript | RegexOptions.IgnoreCase | RegexOptions.Compiled };
+
+            // ECMAScript with Multiline and Compiled.
+            yield return new object[] { "abc\nxyz", @"^(\w+)$", "$1-$10", RegexOptions.ECMAScript | RegexOptions.Multiline | RegexOptions.Compiled };
+
+            // All valid ECMAScript options together.
+            yield return new object[] { "ABC\nDEF", @"^([a-z]+)$", "$1-$10", RegexOptions.ECMAScript | RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.Compiled };
+
+#if NET7_0_OR_GREATER
+            // NonBacktracking.
+            yield return new object[] { "a1b22", @"(?<letter>[a-z])(?<digits>\d+)", "${digits}-${letter}-$0", RegexOptions.NonBacktracking };
+#endif
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_RegexOptions_Compliance_TestData))]
+        public void ReplaceAll_Regex_RegexOptions_Compliance(string value, string pattern, string replacement, RegexOptions options)
+        {
+            Regex regex = new Regex(pattern, options);
+            string expected = regex.Replace(value, replacement);
+
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+            builder.ReplaceAll(regex, replacement);
+
+            Assert.Equal(expected, builder.ToString());
+        }
+
+        [Fact]
+        public void ReplaceAll_Regex_CultureInvariant_Compliance()
+        {
+            using var cultureChange = new ThreadCultureChange(CultureInfo.GetCultureInfo("tr-TR"));
+
+            // Turkish case-insensitive matching does not treat "i" and "I" as equivalent.
+            Regex cultureSensitiveRegex = new Regex("i", RegexOptions.IgnoreCase);
+            string cultureSensitiveExpected = cultureSensitiveRegex.Replace("I", "X");
+
+            MutableTextBuffer cultureSensitiveBuilder = MutableTextBufferFactory("I");
+            cultureSensitiveBuilder.ReplaceAll(cultureSensitiveRegex, "X");
+
+            Assert.Equal(cultureSensitiveExpected, cultureSensitiveBuilder.ToString());
+
+            // Invariant case-insensitive matching does treat "i" and "I" as equivalent.
+            Regex invariantRegex = new Regex(
+                "i",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+            string invariantExpected = invariantRegex.Replace("I", "X");
+
+            MutableTextBuffer invariantBuilder = MutableTextBufferFactory("I");
+            invariantBuilder.ReplaceAll(invariantRegex, "X");
+
+            Assert.Equal(invariantExpected, invariantBuilder.ToString());
+        }
+
+        public static IEnumerable<object[]> ReplaceAll_Regex_InvalidReplacement_TestData()
+        {
+            // Matching input, ordinary mode.
+            yield return new object[] { "abc", @"(abc)", "$9999999999", RegexOptions.None };
+
+            // Matching input, ECMAScript mode.
+            yield return new object[] { "abc", @"(abc)", "$9999999999", RegexOptions.ECMAScript };
+
+            // Matching input, ECMAScript with valid additional options.
+            yield return new object[] { "ABC", @"(ABC)", "$9999999999", RegexOptions.ECMAScript | RegexOptions.IgnoreCase | RegexOptions.Compiled };
+
+            // No matches, ordinary mode.
+            yield return new object[] { "abc", @"(xyz)", "$9999999999", RegexOptions.None };
+
+            // No matches, ECMAScript mode.
+            yield return new object[] { "abc", @"(xyz)", "$9999999999", RegexOptions.ECMAScript };
+
+            // Overflow just beyond Int32.MaxValue.
+            yield return new object[] { "abc", @"(abc)", "$2147483648", RegexOptions.None };
+        }
+
+        [Theory]
+        [MemberData(nameof(ReplaceAll_Regex_InvalidReplacement_TestData))]
+        public void ReplaceAll_Regex_InvalidReplacement_RegexCompliance(string value, string pattern, string replacement, RegexOptions options)
+        {
+            ArgumentException expected = Assert.ThrowsAny<ArgumentException>(() =>
+                Regex.Replace(value, pattern, replacement, options));
+
+            Regex regex = new Regex(pattern, options);
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+
+            ArgumentException actual = Assert.ThrowsAny<ArgumentException>(() =>
+                builder.ReplaceAll(regex, replacement));
+
+            Assert.Equal(expected.GetType(), actual.GetType());
+            Assert.Equal(expected.Message, actual.Message);
+        }
+
+        [Fact]
+        public void ReplaceAll_Regex_InvalidReplacement_NoEligibleMatches_Throws()
+        {
+            string value = "abc";
+            string pattern = @"(abc)";
+            string replacement = "$9999999999";
+
+            ArgumentException expected = Assert.ThrowsAny<ArgumentException>(() =>
+                Regex.Replace(value, pattern, replacement));
+
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+            Regex regex = new Regex(pattern);
+
+            ArgumentException actual = Assert.ThrowsAny<ArgumentException>(() =>
+                builder.ReplaceAll(regex, replacement, 1, 2));
+
+            Assert.Equal(expected.GetType(), actual.GetType());
+            Assert.Equal(expected.Message, actual.Message);
         }
     }
 }
