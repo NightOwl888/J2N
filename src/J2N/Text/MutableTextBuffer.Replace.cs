@@ -1863,7 +1863,13 @@ namespace J2N.Text
                                         position++;
                                     }
 
-                                    if (!overflow && groupMetadata.ContainsGroupNumber(groupNumber))
+                                    if (overflow)
+                                    {
+                                        // Use Regex.Replace to handle the overflow case, which will throw an exception if the group number is too large.
+                                        Regex.Replace(string.Empty, string.Empty, replacement.ToString());
+                                        return;
+                                    }
+                                    else if (groupMetadata.ContainsGroupNumber(groupNumber))
                                     {
                                         Group group = match.Groups[groupNumber];
 
@@ -1872,7 +1878,7 @@ namespace J2N.Text
                                     }
                                     else
                                     {
-                                        // An undefined or overflowing group number is literal.
+                                        // An undefined group number is literal.
                                         replacementBuilder.Append(
                                             replacement.Slice(specialIndex, position - specialIndex));
                                     }
