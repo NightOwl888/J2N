@@ -1047,7 +1047,7 @@ namespace J2N.Text.Tests
             yield return new object[] { "a1b2", @"\d", "<$`|$'>", "a<a|b2>b<a1b|>" };
 
             // $+ with no capturing groups produces an empty string.
-            yield return new object[] { "abc123def", @"\d+", "$+", "abcdef" };
+            yield return new object[] { "abc123def", @"\d+", "$+", "abc123def" };
 
             // $+ substitutes the final capture group, not the entire match.
             yield return new object[] { "abc123def", @"(\d+)([a-z]+)", "$+", "abcdef" };
@@ -1773,11 +1773,19 @@ namespace J2N.Text.Tests
             // Undefined references and malformed substitutions.
             yield return new object[] { "a1b22c333", @"(\d+)", "$9-$1-${missing}" };
             yield return new object[] { "a1b22c333", @"(\d+)", "${1x}-$1" };
+
+            // Regression tests
+            yield return new object[] { "abc", @"b", "[$+]" };
+            yield return new object[] { "abc", @"(b)", "[${a$1}]" };
+            yield return new object[] { "abc", @"(b)", "[$9999999999]" };
+
+            yield return new object[] { "a-bbb", @"(a)|(bbb)", "$2$2" };
+            yield return new object[] { "ab-cccc", @"(ab)|(c+)", "$2$2" };
         }
 
         [Theory]
         [MemberData(nameof(ReplaceAll_Regex_RightToLeft_Compliance_TestData))]
-        public void ReplaceAll_Regex_RightToLeft_RegexCompliance(string value,string pattern, string replacement)
+        public void ReplaceAll_Regex_RightToLeft_RegexCompliance(string value, string pattern, string replacement)
         {
             Regex regex = new Regex(pattern, RegexOptions.RightToLeft);
             string expected = regex.Replace(value, replacement);
@@ -1785,6 +1793,19 @@ namespace J2N.Text.Tests
             MutableTextBuffer builder = MutableTextBufferFactory(value);
             builder.ReplaceAll(regex, replacement);
 
+            Assert.Equal(expected, builder.ToString());
+        }
+
+        [Fact]
+        public void ReplaceAll_Regex_ECMAScript_Compliance_Regression()
+        {
+            string value = "abc";
+            string pattern = @"(b)";
+            string replacement = "[$10]";
+            Regex regex = new Regex(pattern, RegexOptions.ECMAScript);
+            string expected = regex.Replace(value, replacement);
+            MutableTextBuffer builder = MutableTextBufferFactory(value);
+            builder.ReplaceAll(regex, replacement);
             Assert.Equal(expected, builder.ToString());
         }
     }

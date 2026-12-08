@@ -1888,7 +1888,9 @@ namespace J2N.Text
             }
 
             public int LastGroupNumber
-                => groupNumbers.Length > 1 ? groupNumbers[groupNumbers.Length - 1] : -1;
+                // The last group number is always the largest. Note that if
+                // there are no groups, this will return group 0, which is the whole match.
+                => groupNumbers[groupNumbers.Length - 1];
 
             public static RegexGroupMetadata Create(Regex pattern)
             {
