@@ -1774,24 +1774,50 @@ namespace J2N.Text
                             }
 
                             // A closing brace must immediately follow the group name.
-                            if (nameEnd < replacement.Length &&
-                                replacement[nameEnd] == '}' &&
-                                groupMetadata.TryGetGroupNumber(
-                                    replacement.Slice(nameStart, nameEnd - nameStart),
-                                    out int groupNumber))
+                            if (nameEnd < replacement.Length && replacement[nameEnd] == '}')
                             {
-                                Group group = match.Groups[groupNumber];
+                                ReadOnlySpan<char> groupName = replacement.Slice(nameStart, nameEnd - nameStart);
 
-                                if (group.Success)
-                                    replacementBuilder.Append(source.Slice(group.Index, group.Length));
+                                if (TryParseGroupNumber(groupName, out int numericGroupNumber, out bool overflow))
+                                {
+                                    if (overflow)
+                                        ThrowInvalidGroupNumber(replacement, options);
 
-                                position = nameEnd + 1;
+                                    if (groupMetadata.ContainsGroupNumber(numericGroupNumber))
+                                    {
+                                        Group group = match.Groups[numericGroupNumber];
+
+                                        if (group.Success)
+                                            replacementBuilder.Append(source.Slice(group.Index, group.Length));
+
+                                        position = nameEnd + 1;
+                                    }
+                                    else
+                                    {
+                                        // An undefined group number is literal.
+                                        replacementBuilder.Append('$');
+                                    }
+                                }
+                                else if (groupMetadata.TryGetGroupNumber(groupName, out int groupNumber))
+                                {
+                                    Group group = match.Groups[groupNumber];
+
+                                    if (group.Success)
+                                        replacementBuilder.Append(source.Slice(group.Index, group.Length));
+
+                                    position = nameEnd + 1;
+                                }
+                                else
+                                {
+                                    // The substitution is not recognized.
+                                    // Leave the opening brace and everything following it
+                                    // for the next iteration, so nested substitutions are processed.
+                                    replacementBuilder.Append('$');
+                                }
                             }
                             else
                             {
-                                // The substitution is not recognized.
-                                // Leave the opening brace and everything following it
-                                // for the next iteration, so nested substitutions are processed.
+                                // No closing brace immediately follows the group name.
                                 replacementBuilder.Append('$');
                             }
 
@@ -1901,11 +1927,16 @@ namespace J2N.Text
                 }
                 else if (next == '{')
                 {
-                    // Braced references are group names, not numeric references.
-                    int closingBrace = replacement.Slice(position + 1).IndexOf('}');
+                    int nameStart = position + 1;
+                    int closingBrace = replacement.Slice(nameStart).IndexOf('}');
 
                     if (closingBrace < 0)
                         return false;
+
+                    ReadOnlySpan<char> groupName = replacement.Slice(nameStart, closingBrace);
+
+                    if (TryParseGroupNumber(groupName, out _, out bool overflow) && overflow)
+                        return true;
 
                     position += closingBrace + 2;
                 }
@@ -1929,6 +1960,34 @@ namespace J2N.Text
             }
 
             return false;
+        }
+
+        private static bool TryParseGroupNumber(ReadOnlySpan<char> value, out int groupNumber, out bool overflow)
+        {
+            groupNumber = 0;
+            overflow = false;
+
+            if (value.IsEmpty)
+                return false;
+
+            for (int i = 0; i < value.Length; i++)
+            {
+                int digit = value[i] - '0';
+
+                if ((uint)digit > 9)
+                    return false;
+
+                if (groupNumber > (int.MaxValue - digit) / 10)
+                {
+                    overflow = true;
+                }
+                else if (!overflow)
+                {
+                    groupNumber = groupNumber * 10 + digit;
+                }
+            }
+
+            return true;
         }
 
         private static int ParseGroupNumber(
@@ -2102,8 +2161,8 @@ namespace J2N.Text
 
             public bool TryGetGroupNumber(ReadOnlySpan<char> groupName, out int groupNumber)
             {
-                if (TryParseGroupNumber(groupName, out groupNumber))
-                    return ContainsGroupNumber(groupNumber);
+                if (TryParseGroupNumber(groupName, out groupNumber, out bool overflow))
+                    return !overflow && ContainsGroupNumber(groupNumber);
 
                 for (int i = 0; i < groupNames.Length; i++)
                 {
@@ -2116,29 +2175,6 @@ namespace J2N.Text
 
                 groupNumber = 0;
                 return false;
-            }
-
-            private static bool TryParseGroupNumber(ReadOnlySpan<char> value, out int groupNumber)
-            {
-                groupNumber = 0;
-
-                if (value.IsEmpty)
-                    return false;
-
-                for (int i = 0; i < value.Length; i++)
-                {
-                    int digit = value[i] - '0';
-
-                    if ((uint)digit > 9)
-                        return false;
-
-                    if (groupNumber > (int.MaxValue - digit) / 10)
-                        return false;
-
-                    groupNumber = groupNumber * 10 + digit;
-                }
-
-                return true;
             }
         }
 

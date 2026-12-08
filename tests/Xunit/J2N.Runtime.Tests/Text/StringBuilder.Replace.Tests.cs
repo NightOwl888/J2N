@@ -1749,9 +1749,6 @@ namespace J2N.Text.Tests
             yield return new object[] { "a-bbb", @"(a)|(bbb)", "$2$2" };
             yield return new object[] { "ab-cccc", @"(ab)|(c+)", "$2$2" };
 
-            // Braced numeric references are group names if they do not resolve as numbers.
-            yield return new object[] { "abc", @"(a)(b)(c)", "${9999999999}" };
-
             // An escaped dollar sign does not begin a group reference.
             yield return new object[] { "abc", @"(a)(b)(c)", "$$9999999999" };
         }
@@ -2008,6 +2005,9 @@ namespace J2N.Text.Tests
 
             // Overflow just beyond Int32.MaxValue.
             yield return new object[] { "abc", @"(abc)", "$2147483648", RegexOptions.None };
+
+            yield return new object[] { "abc", "(a)(b)(c)", "${9999999999}", RegexOptions.None };
+            yield return new object[] { "abc", "(xyz)", "${9999999999}", RegexOptions.None };
         }
 
         [Theory]
