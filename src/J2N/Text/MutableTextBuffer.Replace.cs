@@ -1421,29 +1421,26 @@ namespace J2N.Text
             long totalDelta = 0;
             long prefixDelta = 0;
             bool canReplaceLeftToRight = true;
+            bool canReplaceRightToLeft = true;
 
             for (int i = 0; i < replacements.Length; i++)
             {
                 TextMatchWithSubstitution match = replacements[i];
                 long matchDelta = (long)match.ReplacementLength - match.Length;
 
+                // Right-to-left replacement is safe only if the preceding
+                // matches have not shifted this match to the left.
+                if (prefixDelta < 0)
+                    canReplaceRightToLeft = false;
+
                 totalDelta += matchDelta;
                 prefixDelta += matchDelta;
 
+                // Left-to-right replacement is safe only if the preceding
+                // matches, including this one, have not shifted the output
+                // position to the right of the source position.
                 if (prefixDelta > 0)
                     canReplaceLeftToRight = false;
-            }
-
-            long suffixDelta = 0;
-            bool canReplaceRightToLeft = true;
-
-            for (int i = replacements.Length - 1; i >= 0; i--)
-            {
-                TextMatchWithSubstitution match = replacements[i];
-                suffixDelta += (long)match.ReplacementLength - match.Length;
-
-                if (suffixDelta < 0)
-                    canReplaceRightToLeft = false;
             }
 
             int delta = (int)totalDelta;
